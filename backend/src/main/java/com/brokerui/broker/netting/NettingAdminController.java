@@ -127,7 +127,9 @@ public class NettingAdminController {
     out.put("internalFeesAvoided", schedule.internalAvoided);
     out.put("brokerCashResult", schedule.commission.subtract(schedule.exchange));
     out.put("brokerCashResultFormula",
-        "crypto 0.20% / forex $7 per lot, minus venue cost on what went outside (legacy counts as fully external)");
+        "crypto " + TradingFees.CLIENT_RATE.movePointRight(2).stripTrailingZeros().toPlainString()
+            + "% / forex $" + TradingFees.CLIENT_PER_LOT.toPlainString()
+            + " per lot, minus venue cost on what went outside (legacy counts as fully external)");
     out.put("simulatedRealizedPnl", dec(sim[1]));
     out.put("simulatedUnrealizedPnl", dec(simUnrealized));
 
@@ -145,7 +147,7 @@ public class NettingAdminController {
   }
 
   /**
-   * Applies the live schedule to stored fills: client 0.20% of each fill, venue 0.10% of the
+   * Applies the live schedule to stored fills: the client tariff on each fill, the venue fee on the
    * quantity that went outside. Legacy fills had no book, so the whole order counts as external.
    * Does not rewrite order rows or the saved-fee amounts already stored on internal matches.
    */

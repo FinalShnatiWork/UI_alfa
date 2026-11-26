@@ -47,7 +47,7 @@ public final class PositionCloseMath {
       throw new IllegalArgumentException("position, account and mid-price are required");
     }
     boolean isShort = "SHORT".equals(pos.getSide());
-    BigDecimal closePrice = TradingFees.applySpread(rawMidPrice, isShort);
+    BigDecimal closePrice = TradingFees.applySpread(pos.getSymbolCode(), rawMidPrice, isShort);
     return atFillPrice(pos, ta, closePrice, true, marketRate);
   }
 

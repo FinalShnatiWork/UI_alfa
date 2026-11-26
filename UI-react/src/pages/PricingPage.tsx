@@ -8,34 +8,42 @@ import {
   COMMISSION_PER_LOT,
   CREDIT_LIMIT,
   CRYPTO_COMMISSION_RATE,
+  CRYPTO_SPREAD_RATE,
   DAILY_INTEREST_RATE,
+  FULL_SPREAD,
   LEVERAGE,
   LIQUIDATION_LEVEL_PCT,
   MARGIN_CALL_LEVEL_PCT,
   MAX_LOTS,
   MIN_LOTS,
   PROFIT_FEE_CAP,
-  SPREAD_RATE,
   estimateOrderCost,
+  pipSize,
+  spreadCostUsd,
 } from '@/lib/tradeUtils';
 
 const pct = (rate: number, digits = 2) => `${fmtNumber(rate * 100, digits)}%`;
 
 const GROUPS = [
-  { key: 'forex', symbols: ['EURUSD', 'GBPUSD', 'USDCAD', 'EURNOK', 'GBPJPY', 'USDJPY', 'NZDUSD', 'CADJPY'], crypto: false },
+  { key: 'forex', symbols: ['EURUSD', 'GBPUSD', 'USDCAD', 'USDJPY', 'NZDUSD', 'CADJPY', 'GBPJPY', 'EURNOK'], crypto: false },
   { key: 'metals', symbols: ['XAUUSD', 'XAGUSD'], crypto: false },
   { key: 'crypto', symbols: ['BTCUSD', 'ETHUSD', 'SOLUSD', 'XRPUSD'], crypto: true },
 ] as const;
 
-/** Symbols that share a contract size, e.g. [[1, [BTCUSD, ETHUSD, SOLUSD]], [1000, [XRPUSD]]]. */
-function sizeGroups(symbols: readonly string[]): [number, string[]][] {
-  const out = new Map<number, string[]>();
-  for (const s of symbols) out.set(getContractSize(s), [...(out.get(getContractSize(s)) ?? []), s]);
+/** Symbols that share a value, in first-seen order, e.g. contract size 1 → [BTCUSD, ETHUSD, SOLUSD]. */
+function groupBy<K>(symbols: readonly string[], key: (symbol: string) => K): [K, string[]][] {
+  const out = new Map<K, string[]>();
+  for (const s of symbols) out.set(key(s), [...(out.get(key(s)) ?? []), s]);
   return [...out.entries()];
 }
 
+/** Dollars with as many decimals as the gap needs, at least two: $0.10, $0.032. */
+const fmtDollars = (v: number) => `$${fmtNumber(v, Math.max(2, (String(v).split('.')[1] ?? '').length))}`;
+
+/** Same price for open and close, so only the fees are left. Gold shows what a fixed $/oz gap costs. */
 const EXAMPLES = [
   { symbol: 'EURUSD', lots: 1, price: 1.1 },
+  { symbol: 'XAUUSD', lots: 1, price: 4000 },
   { symbol: 'BTCUSD', lots: 0.1, price: 60000 },
 ] as const;
 
@@ -44,6 +52,13 @@ export function PricingPage() {
   const { t } = useI18n();
 
   useEffect(() => { document.title = t('titles.pricing'); }, [t]);
+
+  const gapLabel = (group: string, symbol: string) => {
+    if (group === 'crypto') return t('pricing.gapCrypto', { pct: pct(CRYPTO_SPREAD_RATE * 2, 2) });
+    const full = FULL_SPREAD[symbol];
+    if (group === 'metals') return t('pricing.gapPerOz', { amount: fmtDollars(full) });
+    return t('pricing.gapPips', { pips: fmtNumber(full / pipSize(symbol), 1) });
+  };
 
   const header = (
     <AuthHeader>
@@ -82,7 +97,7 @@ export function PricingPage() {
                       <div>
                         {g.key === 'forex'
                           ? t('pricing.lotForex', { size: fmtNumber(getContractSize('EURUSD'), 0) })
-                          : sizeGroups(g.symbols).map(([size, symbols]) => (
+                          : groupBy(g.symbols, getContractSize).map(([size, symbols]) => (
                             <div key={size}>
                               {t(g.key === 'metals' ? 'pricing.lotOunces' : 'pricing.lotCoins', {
                                 symbol: symbols.join(', '),
@@ -95,7 +110,7 @@ export function PricingPage() {
                     <td data-label={t('pricing.colCommission')}>
                       <bdi className="font-bold">
                         {g.crypto
-                          ? t('pricing.feeCrypto', { pct: pct(CRYPTO_COMMISSION_RATE, 1) })
+                          ? t('pricing.feeCrypto', { pct: pct(CRYPTO_COMMISSION_RATE, 2) })
                           : t('pricing.feePerLot', { amount: fmtMoney(COMMISSION_PER_LOT) })}
                       </bdi>
                     </td>
@@ -112,7 +127,27 @@ export function PricingPage() {
 
         <section className="card text-left" style={{ marginBottom: 20 }}>
           <h3 style={{ marginTop: 0 }}>{t('pricing.spreadTitle')}</h3>
-          <p style={{ marginBottom: 0 }}>{t('pricing.spreadText', { pct: pct(SPREAD_RATE, 3), total: pct(SPREAD_RATE * 2, 2) })}</p>
+          <p>{t('pricing.spreadText')}</p>
+          <div className="table-scroll">
+            <table className="table-compact pricing-table">
+              <thead>
+                <tr>
+                  <th>{t('pricing.colGroup')}</th>
+                  <th>{t('pricing.colSymbols')}</th>
+                  <th>{t('pricing.colGap')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {GROUPS.flatMap((g) => groupBy(g.symbols, (s) => gapLabel(g.key, s)).map(([gap, symbols], i) => (
+                  <tr key={`${g.key}-${gap}`}>
+                    <td className="font-bold" data-label={t('pricing.colGroup')}>{i === 0 ? t(`pricing.group.${g.key}`) : ''}</td>
+                    <td data-label={t('pricing.colSymbols')}><bdi>{symbols.join(', ')}</bdi></td>
+                    <td data-label={t('pricing.colGap')}><bdi className="font-bold">{gap}</bdi></td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className="card text-left" style={{ marginBottom: 20 }}>
@@ -163,7 +198,7 @@ export function PricingPage() {
                 {EXAMPLES.map((ex) => {
                   const cost = estimateOrderCost(ex.symbol, ex.lots, ex.price, LEVERAGE);
                   const commission = cost.commission * 2;
-                  const spread = cost.notional * SPREAD_RATE * 2;
+                  const spread = spreadCostUsd(ex.symbol, ex.lots, ex.price) ?? 0;
                   return (
                     <tr key={ex.symbol}>
                       <td data-label={t('pricing.colTrade')}>

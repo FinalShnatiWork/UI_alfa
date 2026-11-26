@@ -3,22 +3,22 @@ package com.brokerui.broker;
 import java.math.BigDecimal;
 
 /**
- * Two schedules, both with the client paying twice what the venue charges.
- * Crypto is a percent of notional (Binance-like). Forex and metals are dollars per lot,
- * because a percent of a 100,000-unit contract is far above a retail FX commission.
+ * Two schedules, each a little above what the venue charges, so a fill sent outside still
+ * covers its venue fee. Crypto is a percent of notional (spot exchange style). Forex and metals
+ * are dollars per lot, because a percent of a 100,000-unit contract is far above a retail FX commission.
  * An internal cross keeps both client commissions and pays the venue nothing.
  */
 public final class TradingFees {
   private TradingFees() {}
 
-  /** Crypto: 0.20% of notional. */
-  public static final BigDecimal CLIENT_RATE = new BigDecimal("0.002");
+  /** Crypto: 0.15% of notional. */
+  public static final BigDecimal CLIENT_RATE = new BigDecimal("0.0015");
 
   /** Crypto: 0.10% of notional sent to the venue. */
   public static final BigDecimal EXCHANGE_RATE = new BigDecimal("0.001");
 
   /** Forex and metals: client commission per 1.0 lot, per fill. */
-  public static final BigDecimal CLIENT_PER_LOT = new BigDecimal("7.00");
+  public static final BigDecimal CLIENT_PER_LOT = new BigDecimal("3.75");
 
   /** Forex and metals: venue cost per 1.0 lot on the quantity that leaves. */
   public static final BigDecimal EXCHANGE_PER_LOT = new BigDecimal("3.50");
@@ -102,14 +102,11 @@ public final class TradingFees {
   }
 
   /**
-   * Applies a subtle spread to the raw market price.
-   * This ensures the broker inherently profits from the Bid/Ask difference.
-   * @param rawPrice The raw mid-market price
-   * @param isBuy True if the client is buying (paying the higher Ask price), False if selling (receiving the lower Bid price)
+   * The executable price around the raw mid: Ask when the client buys, Bid when the client sells.
+   * The gap depends on the instrument, see {@link PriceSpread}.
    */
-  public static BigDecimal applySpread(BigDecimal rawPrice, boolean isBuy) {
-      // 0.015% markup per side (1.5 basis points) - standard broker spread (see PriceSpread)
-      return PriceSpread.apply(rawPrice, isBuy);
+  public static BigDecimal applySpread(String symbolCode, BigDecimal rawPrice, boolean isBuy) {
+    return PriceSpread.apply(symbolCode, rawPrice, isBuy);
   }
 }
 

@@ -58,12 +58,52 @@ export function isCryptoSymbol(symbol: string): boolean {
   return s.includes('BTC') || s.includes('ETH') || s.includes('SOL') || s.includes('XRP');
 }
 
-/** Platform spread per side, matches backend PriceSpread.SPREAD_RATE. */
-export const SPREAD_RATE = 0.00015;
+/** Crypto spread per side as a share of the mid, matches backend PriceSpread.CRYPTO_RATE. */
+export const CRYPTO_SPREAD_RATE = 0.00015;
+
+/** Full bid/ask gap of forex and metals in the quote currency, matches backend PriceSpread.FULL_SPREAD. */
+export const FULL_SPREAD: Record<string, number> = {
+  EURUSD: 0.00002,
+  GBPUSD: 0.00002,
+  USDCAD: 0.00002,
+  NZDUSD: 0.00005,
+  EURNOK: 0.0054,
+  USDJPY: 0.002,
+  GBPJPY: 0.010,
+  CADJPY: 0.006,
+  XAUUSD: 0.10,
+  XAGUSD: 0.032,
+};
+
+/** Distance from the mid to the bid or to the ask. */
+export function halfSpread(symbol: string, mid: number): number {
+  const full = FULL_SPREAD[symbol.toUpperCase()];
+  return full != null ? full / 2 : mid * CRYPTO_SPREAD_RATE;
+}
+
+/** Ask when buying, bid when selling. */
+export function executablePrice(symbol: string, mid: number, side: 'BUY' | 'SELL'): number {
+  const half = halfSpread(symbol, mid);
+  return side === 'BUY' ? mid + half : mid - half;
+}
+
+/** Pip size of a forex pair: 0.01 on yen pairs, 0.0001 on the rest. */
+export function pipSize(symbol: string): number {
+  return symbol.toUpperCase().endsWith('JPY') ? 0.01 : 0.0001;
+}
+
+/**
+ * The full gap on this volume in dollars: what buying and then selling at the same mid costs
+ * beyond the commission. Null when a yen or krone cross rate is missing.
+ */
+export function spreadCostUsd(symbol: string, lots: number, mid: number, prices?: Record<string, number>): number | null {
+  const quote = halfSpread(symbol, mid) * 2 * lots * getContractSize(symbol);
+  return toUsd(symbol, quote, (code) => (code === symbol.toUpperCase() ? mid : prices?.[code]));
+}
 
 /** Client commission per fill, matches backend TradingFees.CLIENT_PER_LOT and CLIENT_RATE. */
-export const COMMISSION_PER_LOT = 7;
-export const CRYPTO_COMMISSION_RATE = 0.002;
+export const COMMISSION_PER_LOT = 3.75;
+export const CRYPTO_COMMISSION_RATE = 0.0015;
 /** On a winning close, open + close commission never exceeds this share of gross profit. */
 export const PROFIT_FEE_CAP = 0.2;
 

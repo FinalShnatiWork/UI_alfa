@@ -142,13 +142,13 @@ class PlaceOrderGuardsTest {
     ResponseEntity<?> r = place("BTCUSD", "0.01", "LIMIT", "80000");
 
     assertEquals(200, r.getStatusCode().value());
-    // margin 80000 × 0.01 / 100 = 8, commission 0.2% of 800 = 1.60
+    // margin 80000 × 0.01 / 100 = 8, commission 0.15% of 800 = 1.20
     ArgumentCaptor<BigDecimal> reserved = ArgumentCaptor.forClass(BigDecimal.class);
     verify(marginLoanService).tryCoverShortfall(eq(ta), reserved.capture(), any(), any());
-    assertEquals(0, reserved.getValue().compareTo(new BigDecimal("9.60")), "reserved=" + reserved.getValue());
+    assertEquals(0, reserved.getValue().compareTo(new BigDecimal("9.20")), "reserved=" + reserved.getValue());
     ArgumentCaptor<BrokerOrder> saved = ArgumentCaptor.forClass(BrokerOrder.class);
     verify(orderRepo).save(saved.capture());
-    assertEquals(0, saved.getValue().getReserveRemaining().compareTo(new BigDecimal("9.60")));
+    assertEquals(0, saved.getValue().getReserveRemaining().compareTo(new BigDecimal("9.20")));
   }
 
   @Test
@@ -159,7 +159,7 @@ class PlaceOrderGuardsTest {
     w.setAmount(new BigDecimal("995"));
     when(txRepo.findByTradingAccountIdOrderByCreatedAtDesc(7L)).thenReturn(List.of(w));
 
-    // needs ≈ 9 margin + 1.8 commission, only 5 is free of the withdrawal
+    // needs ≈ 9 margin + 1.35 commission, only 5 is free of the withdrawal
     ResponseEntity<?> r = place("BTCUSD", "0.01", "MARKET", null);
 
     assertEquals("funds_pending_withdrawal", error(r));

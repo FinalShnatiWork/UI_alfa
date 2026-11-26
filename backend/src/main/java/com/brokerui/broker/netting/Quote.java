@@ -10,14 +10,14 @@ import java.math.BigDecimal;
  */
 public record Quote(BigDecimal bid, BigDecimal mid, BigDecimal ask, long takenAtMs) {
 
-  public static Quote of(BigDecimal mid) {
-    return new Quote(PriceSpread.apply(mid, false), mid, PriceSpread.apply(mid, true),
+  public static Quote of(String symbol, BigDecimal mid) {
+    return new Quote(PriceSpread.apply(symbol, mid, false), mid, PriceSpread.apply(symbol, mid, true),
         System.currentTimeMillis());
   }
 
   /** Test-only broken market: bid above ask. Netting must refuse to cross on it. */
-  public static Quote crossed(BigDecimal mid) {
-    return new Quote(PriceSpread.apply(mid, true), mid, PriceSpread.apply(mid, false),
+  public static Quote crossed(String symbol, BigDecimal mid) {
+    return new Quote(PriceSpread.apply(symbol, mid, true), mid, PriceSpread.apply(symbol, mid, false),
         System.currentTimeMillis());
   }
 

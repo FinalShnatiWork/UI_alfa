@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useI18n } from '@/hooks/useI18n';
 import { AuthHeader } from '@/components/AuthHeader';
 import { assetUrl } from '@/lib/assets';
+import { fmtMoney, fmtNumber } from '@/lib/format';
+import { COMMISSION_PER_LOT, CRYPTO_COMMISSION_RATE, FULL_SPREAD, pipSize } from '@/lib/tradeUtils';
 
 /**
  * Welcome marketing landing page for the TradeAdge Broker Platform.
@@ -84,7 +86,7 @@ export function LandingPage() {
             </div>
           </div>
           <div className="stat-card">
-            <div className="value text-primary" dir="ltr">0.015%</div>
+            <div className="value text-primary" dir="ltr">{fmtNumber(FULL_SPREAD.EURUSD / pipSize('EURUSD'), 1)}</div>
             <div className="label" style={{ color: 'var(--text-secondary)' }}>
               {t('landing.spread')}
             </div>
@@ -169,7 +171,10 @@ export function LandingPage() {
               {t('landing.commissions.title')}
             </h3>
             <p style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-              {t('landing.commissions.text')}
+              {t('landing.commissions.text', {
+                fx: fmtMoney(COMMISSION_PER_LOT),
+                crypto: `${fmtNumber(CRYPTO_COMMISSION_RATE * 100, 2)}%`,
+              })}
             </p>
             <Link to="/pricing" style={{ color: 'var(--blue)', fontWeight: 600, textDecoration: 'none' }}>
               {t('pricing.more')}

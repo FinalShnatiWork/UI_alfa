@@ -5,7 +5,7 @@ import {
   CandlestickSeries, HistogramSeries,
   type IChartApi, type ISeriesApi, type UTCTimestamp,
 } from 'lightweight-charts';
-import { apiPostJson, newIdempotencyKey } from '@/lib/api';
+import { apiPostJson, IS_MOCK, newIdempotencyKey } from '@/lib/api';
 import { useI18n } from '@/hooks/useI18n';
 import { useToast } from '@/hooks/useToast';
 import { BackPageHeader } from '@/components/BackPageHeader';
@@ -14,7 +14,7 @@ import { fmtLots, fmtMoney, fmtPrice, fmtSignedMoney, fmtSignedPct, priceDecimal
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { OrderConfirmModal, type OrderConfirmDetails } from '@/components/OrderConfirmModal';
 import { usePositions, useBrokerOverview, useInvalidateAfterTrade, useLivePrices, usePendingOrders, useCancelOrder, useOneClickTrading } from '@/hooks/useApi';
-import { livePriceFor, MAX_LOTS, MIN_LOTS, positionPnl, SPREAD_RATE, stopsAreValid, volumeError } from '@/lib/tradeUtils';
+import { executablePrice, livePriceFor, MAX_LOTS, MIN_LOTS, positionPnl, stopsAreValid, volumeError } from '@/lib/tradeUtils';
 
 import type { PlaceOrderResponse, ClosePositionResponse } from '@/types/api';
 
@@ -549,8 +549,9 @@ export function ChartsPage() {
 
   function updateBidAsk(instr: Instrument, close: number) {
     const d = instr.decimals;
-    const spread = close * 0.00015;
-    setBidAsk(t('charts.bidAskFormatted', { bid: (close - spread).toFixed(d), ask: (close + spread).toFixed(d) }));
+    const bid = executablePrice(instr.id, close, 'SELL');
+    const ask = executablePrice(instr.id, close, 'BUY');
+    setBidAsk(t('charts.bidAskFormatted', { bid: bid.toFixed(d), ask: ask.toFixed(d) }));
     setLivePrice(close > 100 ? close.toFixed(2) : close.toFixed(d));
     if (sessionOpenPriceRef.current == null && close !== 0) sessionOpenPriceRef.current = close;
     const open = sessionOpenPriceRef.current;
@@ -754,7 +755,7 @@ export function ChartsPage() {
     }
     const mid = livePrices[symbol.toUpperCase()] ?? Number(livePrice);
     const price = orderType === 'MARKET'
-      ? mid * (side === 'BUY' ? 1 + SPREAD_RATE : 1 - SPREAD_RATE)
+      ? executablePrice(symbol, mid, side)
       : Number(entryPrice);
     const sl = stopLoss ? Number(stopLoss) : undefined;
     const tp = takeProfit ? Number(takeProfit) : undefined;
@@ -781,11 +782,11 @@ export function ChartsPage() {
     });
   }
 
-  async function placeOrder(side: 'BUY' | 'SELL', acceptLoan = false) {
+  /** `qty` is the volume the user confirmed; the field may have changed while the window was open. */
+  async function placeOrder(side: 'BUY' | 'SELL', acceptLoan = false, qty = Number(volume)) {
     // A double click must not become two orders.
     if (orderInFlightRef.current) return;
     orderInFlightRef.current = true;
-    const qty = Number(volume);
     try {
       const payload: Record<string, unknown> = {
         side,
@@ -827,7 +828,7 @@ export function ChartsPage() {
             currency: overviewData?.currency,
             onConfirm: () => {
               setLoanOffer(null);
-              void placeOrder(side, true);
+              void placeOrder(side, true, qty);
             },
             onCancel: () => setLoanOffer(null),
           });
@@ -1293,7 +1294,7 @@ export function ChartsPage() {
       <BackPageHeader titleKey="charts.title" />
 
       <div className="container mt-20">
-        <p className="charts-disclaimer mb-20">{t('charts.dataNote')}</p>
+        <p className="charts-disclaimer mb-20">{t(IS_MOCK ? 'charts.dataNoteDemo' : 'charts.dataNote')}</p>
 
         {/* Category tabs */}
         <div className="horizontal-pills-scroll mb-12">
@@ -1354,10 +1355,10 @@ export function ChartsPage() {
           {...orderConfirm}
           onCancel={() => setOrderConfirm(null)}
           onConfirm={(dontAsk) => {
-            const side = orderConfirm.side;
+            const { side, lots } = orderConfirm;
             setOrderConfirm(null);
             if (dontAsk) setOneClick(true);
-            void placeOrder(side);
+            void placeOrder(side, false, lots);
           }}
         />
       )}

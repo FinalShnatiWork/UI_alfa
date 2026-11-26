@@ -510,6 +510,9 @@ table tr:active { transform: none; }
     grid-row: 1;
     min-width: 0;
   }
+  .pricing-table td:empty {
+    display: none;
+  }
   .pricing-table tr:hover td {
     background: transparent;
   }

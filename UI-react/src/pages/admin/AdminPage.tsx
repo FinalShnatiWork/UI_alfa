@@ -212,7 +212,7 @@ function Overview({
           <div className="admin-pl-hero">
             <div className="admin-pl-hero-label">Profit / loss</div>
             <div className={`admin-pl-hero-value${cash >= 0 ? ' ok' : ' bad'}`}>{signedMoney(cash)}</div>
-            <p className="admin-pl-hero-hint">Crypto is 0.20% minus 0.10%. Forex and metals are $7 per lot minus $3.50.</p>
+            <p className="admin-pl-hero-hint">Crypto is 0.15% minus 0.10%. Forex and metals are $3.75 per lot minus $3.50.</p>
           </div>
           <div className="admin-pl-ledger">
             <PlRow label="From clients" hint="Current tariff on the stored sizes. The other tabs show what was actually charged." value={money(fromClients)} tone="in" />

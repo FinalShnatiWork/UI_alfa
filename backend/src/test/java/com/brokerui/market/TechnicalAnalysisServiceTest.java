@@ -85,8 +85,8 @@ class TechnicalAnalysisServiceTest {
   void replayOnARisingPriceEndsAboveTheStake() {
     List<CandleBar> bars = new java.util.ArrayList<>();
     for (int i = 0; i < 160; i++) {
-      double close = 100 + i * 0.4;
-      bars.add(new CandleBar(i, close - 0.1, close + 0.2, close - 0.2, close));
+      double close = 1 + i * 0.004;
+      bars.add(new CandleBar(i, close - 0.001, close + 0.002, close - 0.002, close));
     }
     String badge = String.valueOf(svc.analyze(bars, "EURUSD").get("recommendation"));
     assertEquals(badge, svc.verdict(bars));

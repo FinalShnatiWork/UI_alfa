@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '@/hooks/useI18n';
-import { estimateOrderCost } from '@/lib/tradeUtils';
+import { estimateOrderCost, spreadCostUsd } from '@/lib/tradeUtils';
 import { fmtMoneyMinus, fmtPrice as fmtQuote, NUM_LOCALE } from '@/lib/format';
 
 export interface OrderConfirmDetails {
@@ -66,6 +66,12 @@ export function OrderConfirmModal(props: Props) {
     [t('confirmOrder.commission'), fmtUsd(cost.commission)],
     [t('confirmOrder.total'), fmtUsd(cost.total), true],
   ];
+  // Not reserved: the spread is already inside the bid and ask, the close fee is taken on close.
+  const spread = spreadCostUsd(symbol, lots, price, prices);
+  const later: [string, string][] = [
+    [t('confirmOrder.spread'), spread == null ? '—' : `≈ ${fmtUsd(spread)}`],
+    [t('confirmOrder.closeCommission'), `≈ ${fmtUsd(cost.commission)}`],
+  ];
 
   return (
     <div
@@ -104,6 +110,16 @@ export function OrderConfirmModal(props: Props) {
               {fmtUsd(freeAfter)}
             </span>
           </div>
+        </div>
+
+        <div style={{ display: 'grid', gap: 6, padding: '10px 14px 0' }}>
+          {later.map(([label, value]) => (
+            <div key={label} className="flex-between">
+              <span className="text-sm text-secondary">{label}</span>
+              <span className="text-sm" style={{ fontWeight: 600, direction: 'ltr', unicodeBidi: 'isolate' }}>{value}</span>
+            </div>
+          ))}
+          <p className="text-xs text-muted" style={{ margin: 0 }}>{t('confirmOrder.laterNote')}</p>
         </div>
 
         {orderType === 'MARKET' && (

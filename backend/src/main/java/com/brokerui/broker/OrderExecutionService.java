@@ -250,7 +250,7 @@ public class OrderExecutionService {
       boolean isShort = "SHORT".equals(pos.getSide());
       // Trigger on the executable price (same Bid/Ask the fill will use), not the mid.
       // Triggering on mid then filling at spread systematically closed the client past their SL.
-      BigDecimal exec = TradingFees.applySpread(last, isShort);
+      BigDecimal exec = TradingFees.applySpread(pos.getSymbolCode(), last, isShort);
       boolean shouldClose = false;
       String reason = "";
 

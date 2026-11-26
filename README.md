@@ -228,7 +228,9 @@ Implementation: `MarginLoanService.java` — Admin panel → **Credit Line** tab
 
 ## Trade Commission & Netting
 
-Every fill charges a commission (`TradingFees.java`). Crypto is 0.20% of notional from the client and 0.10% to the venue on the quantity that leaves. Forex and metals are $7 per lot from the client and $3.50 per lot to the venue. An internal match keeps both client commissions and pays the venue nothing. On a winning close, a safety guard can cap the client commission at 20% of the gross profit.
+Every fill charges a commission (`TradingFees.java`). Crypto is 0.15% of notional from the client and 0.10% to the venue on the quantity that leaves. Forex and metals are $3.75 per lot from the client and $3.50 per lot to the venue. An internal match keeps both client commissions and pays the venue nothing. On a winning close, a safety guard can cap the client commission at 20% of the gross profit.
+
+The spread (`PriceSpread.java`) is a fixed gap per forex pair and metal, set at or just above the average raw spread of a large raw-account broker: 0.2 pip on EURUSD, GBPUSD, USDCAD and USDJPY, wider on the crosses, $0.10 per ounce on gold and $0.032 on silver. Crypto keeps 0.015% of the price on each side. One lot of EURUSD opened and closed at the same price costs $9.50 in total. `TariffFloorTest` fails if any instrument would cost the client less than covering it outside.
 
 **Netting (client vs client / client vs computer)** — see `buysellmodel/NETTING_IMPLEMENTATION_PLAN.md`:
 - Every order first tries to **cross internally at the mid price** against an opposite order (another client, or "the computer" — simulated clients that quote around the mid). Both sides get the mid instead of paying the spread.

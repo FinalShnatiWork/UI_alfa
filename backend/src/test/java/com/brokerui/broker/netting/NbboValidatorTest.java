@@ -46,10 +46,19 @@ class NbboValidatorTest {
 
   @Test
   void quoteOfUsesThePlatformSpreadOnBothSides() {
-    Quote real = Quote.of(new BigDecimal("65000"));
+    Quote real = Quote.of("BTCUSD", new BigDecimal("65000"));
     assertTrue(real.valid());
     assertEquals(0, real.bid().compareTo(new BigDecimal("64990.25000")));
     assertEquals(0, real.ask().compareTo(new BigDecimal("65009.75000")));
-    assertFalse(Quote.crossed(new BigDecimal("65000")).valid());
+    assertFalse(Quote.crossed("BTCUSD", new BigDecimal("65000")).valid());
+  }
+
+  @Test
+  void forexQuoteUsesTheFixedGapOfThePair() {
+    Quote eur = Quote.of("EURUSD", new BigDecimal("1.09713"));
+    assertTrue(eur.valid());
+    assertEquals(0, eur.bid().compareTo(new BigDecimal("1.09712")));
+    assertEquals(0, eur.ask().compareTo(new BigDecimal("1.09714")));
+    assertFalse(Quote.crossed("EURUSD", new BigDecimal("1.09713")).valid());
   }
 }

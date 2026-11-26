@@ -28,6 +28,21 @@ function contractSize(sym) {
 }
 const DEFAULT_MID = { BTCUSD: 65000, EURUSD: 1.17, XAUUSD: 2350 };
 
+/** Same gaps and rates as backend PriceSpread and TradingFees. */
+const FULL_SPREAD = {
+  EURUSD: 0.00002, GBPUSD: 0.00002, USDCAD: 0.00002, NZDUSD: 0.00005, EURNOK: 0.0054,
+  USDJPY: 0.002, GBPJPY: 0.010, CADJPY: 0.006, XAUUSD: 0.10, XAGUSD: 0.032,
+};
+const CRYPTO_SPREAD_RATE = 0.00015;
+const CRYPTO_COMMISSION_RATE = 0.0015;
+const COMMISSION_PER_LOT = 3.75;
+
+/** Ask when buying, bid when selling, rounded to 5 decimals like the backend. */
+function executable(sym, mid, isBuy) {
+  const half = FULL_SPREAD[sym] != null ? FULL_SPREAD[sym] / 2 : mid * CRYPTO_SPREAD_RATE;
+  return Math.round((isBuy ? mid + half : mid - half) * 1e5) / 1e5;
+}
+
 class OfflineBroker {
   constructor({ symbol = 'BTCUSD' } = {}) {
     this.symbol = symbol;
@@ -62,8 +77,8 @@ class OfflineBroker {
 
   _quote(sym) {
     const q = this.quotes[sym] || (this.quotes[sym] = { mid: DEFAULT_MID[sym] || 100, crossed: false, frozen: false });
-    const bid = Math.round(q.mid * (1 - 0.00015) * 1e5) / 1e5;
-    const ask = Math.round(q.mid * (1 + 0.00015) * 1e5) / 1e5;
+    const bid = executable(sym, q.mid, false);
+    const ask = executable(sym, q.mid, true);
     return q.crossed ? { bid: ask, mid: q.mid, ask: bid } : { bid, mid: q.mid, ask };
   }
 
@@ -74,9 +89,9 @@ class OfflineBroker {
 
   _commission(sym, qty, price) {
     if (sym.includes('BTC') || sym.includes('ETH') || sym.includes('SOL') || sym.includes('XRP')) {
-      return r2(price * qty * contractSize(sym) * 0.002);
+      return r2(price * qty * contractSize(sym) * CRYPTO_COMMISSION_RATE);
     }
-    return r2(qty * 7);
+    return r2(qty * COMMISSION_PER_LOT);
   }
 
   _margin(sym, qty, price) { return r4(price * qty * contractSize(sym) / 100); }
@@ -202,7 +217,7 @@ class OfflineBroker {
   }
 
   _external(o, qty, q) {
-    const price = o.side === 'BUY' ? Math.round(q.mid * 1.00015 * 1e5) / 1e5 : Math.round(q.mid * 0.99985 * 1e5) / 1e5;
+    const price = executable(o.symbolCode, q.mid, o.side === 'BUY');
     const c = this._cost(o, qty, price);
     const acc = this.accounts.get(o.accountId);
     if (!this._canCover(acc, c.margin + c.commission - c.portion)) {
@@ -269,7 +284,7 @@ class OfflineBroker {
   _placeMarket(accountId, sym, side, qty) {
     const acc = this.accounts.get(accountId);
     const q = this._quote(sym);
-    const px = side === 'BUY' ? Math.round(q.mid * 1.00015 * 1e5) / 1e5 : Math.round(q.mid * 0.99985 * 1e5) / 1e5;
+    const px = executable(sym, q.mid, side === 'BUY');
     const reserve = this._margin(sym, Number(qty), px) + this._commission(sym, Number(qty), px);
     if (!this._debit(acc, reserve)) return { ok: false, error: 'credit_limit_exceeded' };
     const o = this._newOrder(accountId, sym, side, 'MARKET', qty, null, reserve);

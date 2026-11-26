@@ -360,7 +360,7 @@ public class NettingService {
   private void externalFill(BrokerOrder in, TradingAccount inTa, BigDecimal qty, BigDecimal mid, Pending pending) {
     if (CANCELLED.equals(in.getStatus()) || REJECTED.equals(in.getStatus())) return;
     boolean isBuy = BUY.equalsIgnoreCase(in.getSide());
-    BigDecimal price = PriceSpread.apply(mid, isBuy);
+    BigDecimal price = PriceSpread.apply(in.getSymbolCode(), mid, isBuy);
     FillBooking.FillCost c = booking.cost(in, inTa, qty, price);
     if (!booking.canBook(in, inTa, qty, price, false)) {
       booking.releaseReserve(in, inTa);
@@ -408,8 +408,8 @@ public class NettingService {
   /** Live quote for a symbol, honouring the test "crossed market" override. */
   public Quote quoteFor(String symbol, BigDecimal mid) {
     MarketPriceService.TestOverride o = priceService.getTestOverride(symbol);
-    if (o != null && o.crossed()) return Quote.crossed(mid);
-    return Quote.of(mid);
+    if (o != null && o.crossed()) return Quote.crossed(symbol, mid);
+    return Quote.of(symbol, mid);
   }
 
   public Quote currentQuote(String symbol) {
@@ -532,7 +532,7 @@ public class NettingService {
       if (!ta.isSimulated()) throw new IllegalArgumentException("account " + accountId + " is not simulated");
       double p = priceService.getLivePrice(symbol);
       if (!(p > 0)) throw new IllegalStateException("price unavailable for " + symbol);
-      BigDecimal px = PriceSpread.apply(BigDecimal.valueOf(p), BUY.equals(side));
+      BigDecimal px = PriceSpread.apply(symbol, BigDecimal.valueOf(p), BUY.equals(side));
       BigDecimal reserve = FillBooking.margin(symbol, qty, px, ta, priceService::marketPrice).add(TradingFees.calculateCommission(symbol, qty, px));
       if (!marginLoanService.tryCoverShortfall(ta, reserve, null, null)) throw new IllegalStateException("simulated account out of funds");
       BrokerOrder o = new BrokerOrder();

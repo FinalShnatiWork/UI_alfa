@@ -20,7 +20,7 @@ class PositionCloseMathTest {
 
     PositionCloseMath.Snapshot s = PositionCloseMath.compute(pos, ta, mid);
 
-    BigDecimal expectedBid = TradingFees.applySpread(mid, false);
+    BigDecimal expectedBid = TradingFees.applySpread("BTCUSD", mid, false);
     assertEquals(0, s.closePrice().compareTo(expectedBid), "LONG close must sell at Bid");
     assertTrue(s.closePrice().compareTo(mid) < 0, "Bid must be below mid");
     assertEquals("SELL", s.closeSide());
@@ -34,7 +34,7 @@ class PositionCloseMathTest {
 
     PositionCloseMath.Snapshot s = PositionCloseMath.compute(pos, ta, mid);
 
-    BigDecimal expectedAsk = TradingFees.applySpread(mid, true);
+    BigDecimal expectedAsk = TradingFees.applySpread("BTCUSD", mid, true);
     assertEquals(0, s.closePrice().compareTo(expectedAsk), "SHORT close must buy at Ask");
     assertTrue(s.closePrice().compareTo(mid) > 0, "Ask must be above mid");
     assertEquals("BUY", s.closeSide());

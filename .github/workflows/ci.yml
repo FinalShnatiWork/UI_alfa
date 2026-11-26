@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, develop, shalom-develop]
+    branches: [main, develop, develop-commission, shalom-develop]
   pull_request:
     branches: [main, develop]
 

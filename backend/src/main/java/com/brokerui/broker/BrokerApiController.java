@@ -516,7 +516,7 @@ public class BrokerApiController {
 
     // Worst case = the external price (BUY at Ask, SELL at Bid). Netting can only make it cheaper;
     // whatever is not used is returned by FillBooking when the order fills.
-    BigDecimal bdPrice = TradingFees.applySpread(rawPrice, isBuy);
+    BigDecimal bdPrice = TradingFees.applySpread(symbolCode, rawPrice, isBuy);
     if (!stopsValid(isBuy, bdPrice, body.stopLoss(), body.takeProfit())) {
       return done(ResponseEntity.badRequest().body(Map.of("ok", false, "error", "invalid_stops")));
     }
