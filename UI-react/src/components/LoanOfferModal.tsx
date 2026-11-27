@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useI18n } from '@/hooks/useI18n';
 import { fmtMoney } from '@/lib/format';
+import { annualPercentFromDaily } from '@/lib/tradeUtils';
 
 export interface LoanOfferDetails {
   shortfall: number;
@@ -28,7 +29,7 @@ export const LoanOfferModal: React.FC<LoanOfferDetails> = ({
   onCancel,
 }) => {
   const { t } = useI18n();
-  const pct = (dailyInterestRate * 100).toFixed(1);
+  const pct = annualPercentFromDaily(dailyInterestRate);
   const sideLabel = t(`badge.${side.toLowerCase()}`) || side;
 
   useEffect(() => {
@@ -96,7 +97,7 @@ export const LoanOfferModal: React.FC<LoanOfferDetails> = ({
             { color: 'var(--blue, #409eff)', fontSize: '1.1rem' },
             { color: 'var(--blue, #409eff)', fontWeight: 600 },
           )}
-          {row(t('loanOffer.rate'), t('common.pctPerDay', { pct }), { fontSize: '0.78rem', marginBottom: 4 })}
+          {row(t('loanOffer.rate'), t('common.pctPerYear', { pct }), { fontSize: '0.78rem', marginBottom: 4 })}
           {row(t('loanOffer.limit'), fmtMoney(creditLimit, currency), { fontSize: '0.78rem', marginBottom: 0 })}
         </div>
 

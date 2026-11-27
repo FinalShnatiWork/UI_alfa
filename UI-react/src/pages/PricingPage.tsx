@@ -9,7 +9,7 @@ import {
   CREDIT_LIMIT,
   CRYPTO_COMMISSION_RATE,
   CRYPTO_SPREAD_RATE,
-  DAILY_INTEREST_RATE,
+  ANNUAL_INTEREST_RATE,
   FULL_SPREAD,
   LEVERAGE,
   LIQUIDATION_LEVEL_PCT,
@@ -163,7 +163,7 @@ export function PricingPage() {
           <h3 style={{ marginTop: 0 }}>{t('pricing.creditTitle')}</h3>
           <ul style={{ marginBottom: 0, paddingInlineStart: 18, lineHeight: 1.8 }}>
             <li>{t('pricing.creditLimit', { amount: fmtMoney(CREDIT_LIMIT) })}</li>
-            <li>{t('pricing.creditRate', { pct: pct(DAILY_INTEREST_RATE, 1) })}</li>
+            <li>{t('pricing.creditRate', { pct: pct(ANNUAL_INTEREST_RATE, 0) })}</li>
             <li>{t('pricing.creditMarginCall', { pct: `${MARGIN_CALL_LEVEL_PCT}%` })}</li>
             <li>{t('pricing.creditLiquidation', { pct: `${LIQUIDATION_LEVEL_PCT}%` })}</li>
             <li>{t('pricing.creditLoss')}</li>

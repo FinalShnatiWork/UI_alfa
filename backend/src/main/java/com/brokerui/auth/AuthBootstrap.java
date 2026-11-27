@@ -1,6 +1,7 @@
 package com.brokerui.auth;
 
 import com.brokerui.broker.MarginLoanLedger;
+import com.brokerui.broker.MarginLoanService;
 import com.brokerui.broker.MarginLoanLedgerRepository;
 import com.brokerui.broker.Position;
 import com.brokerui.broker.PositionRepository;
@@ -77,7 +78,7 @@ public class AuthBootstrap implements ApplicationRunner {
       acc.setCurrency("USD");
       acc.setBalance(new BigDecimal("10000.00"));
       acc.setCreditLimit(new BigDecimal("10000.00"));
-      acc.setDailyInterestRate(new BigDecimal("0.005"));
+      acc.setDailyInterestRate(MarginLoanService.DAILY_INTEREST_RATE);
       acc.setLeverage(100);
       acc.setStatus("ACTIVE");
       accountRepo.save(acc);
@@ -117,7 +118,7 @@ public class AuthBootstrap implements ApplicationRunner {
       a.setCurrency("USD");
       a.setBalance(new BigDecimal("5000.00"));
       a.setCreditLimit(new BigDecimal("10000.00"));
-      a.setDailyInterestRate(new BigDecimal("0.005"));
+      a.setDailyInterestRate(MarginLoanService.DAILY_INTEREST_RATE);
       a.setLeverage(100);
       a.setStatus("ACTIVE");
       return accountRepo.save(a);
@@ -178,7 +179,7 @@ public class AuthBootstrap implements ApplicationRunner {
       a.setInterestAccruedTotal(new BigDecimal("17.50"));
       a.setLastInterestAt(Instant.now());
       a.setCreditLimit(new BigDecimal("10000.00"));
-      a.setDailyInterestRate(new BigDecimal("0.005"));
+      a.setDailyInterestRate(MarginLoanService.DAILY_INTEREST_RATE);
       a.setLeverage(100);
       a.setStatus("ACTIVE");
       return accountRepo.save(a);

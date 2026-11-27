@@ -745,7 +745,7 @@ function CreditTab({ accounts, loans, usersById, onChanged }: {
         <Kpi label="At risk (&lt;110%)" value={String(inDebt.filter((a) => a.marginLevelPct != null && num(a.marginLevelPct) < 110).length)} />
       </div>
       <div className="card admin-card">
-        <p className="text-muted">$10,000 limit · 0.5%/day · 110% call · 100% liquidation</p>
+        <p className="text-muted">$10,000 limit · 6% per year · 110% call · 100% liquidation</p>
         <div className="admin-actions">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void adminPost('/margin-loans/run-interest').then(onChanged)}>Run daily interest</button>
           <button type="button" className="btn btn-danger btn-sm" onClick={() => void adminPost('/margin-loans/run-liquidation-check').then(onChanged)}>Run liquidation check</button>

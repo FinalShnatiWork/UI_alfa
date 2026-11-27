@@ -107,9 +107,17 @@ export const CRYPTO_COMMISSION_RATE = 0.0015;
 /** On a winning close, open + close commission never exceeds this share of gross profit. */
 export const PROFIT_FEE_CAP = 0.2;
 
-/** Matches backend MarginLoanService. */
+/** Matches backend MarginLoanService. 6% a year, charged as that divided by 365. */
 export const CREDIT_LIMIT = 10000;
-export const DAILY_INTEREST_RATE = 0.005;
+export const ANNUAL_INTEREST_RATE = 0.06;
+export const DAILY_INTEREST_RATE = ANNUAL_INTEREST_RATE / 365;
+
+/** The yearly percent a stored daily rate represents, rounded to two decimals. */
+export function annualPercentFromDaily(daily: number): string {
+  const n = Number(daily);
+  if (!Number.isFinite(n) || n <= 0) return (ANNUAL_INTEREST_RATE * 100).toFixed(2);
+  return (n * 365 * 100).toFixed(2);
+}
 export const MARGIN_CALL_LEVEL_PCT = 110;
 export const LIQUIDATION_LEVEL_PCT = 100;
 export const LEVERAGE = 100;

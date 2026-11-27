@@ -31,7 +31,10 @@ public class MarginLoanService {
   public static final BigDecimal CREDIT_LIMIT = new BigDecimal("10000");
 
   /** Daily interest rate charged on the outstanding borrowed balance. */
-  public static final BigDecimal DAILY_INTEREST_RATE = new BigDecimal("0.005"); // 0.5%/day
+  /** 6% a year, the client price. The stored column is the daily slice of that. */
+  public static final BigDecimal ANNUAL_INTEREST_RATE = new BigDecimal("0.06");
+  public static final BigDecimal DAILY_INTEREST_RATE =
+      ANNUAL_INTEREST_RATE.divide(new BigDecimal("365"), 8, RoundingMode.HALF_UP);
 
   /** Below this margin level (equity / debt) a warning ("margin call") is shown. */
   public static final BigDecimal MARGIN_CALL_LEVEL = new BigDecimal("1.10"); // 110%

@@ -58,9 +58,9 @@ public class TradingAccount {
   @Column(name = "credit_limit", precision = 18, scale = 8)
   private BigDecimal creditLimit = new BigDecimal("10000.00");
 
-  // Per-account daily interest rate (defaults to 0.005 = 0.5%/day).
+  /** Daily slice of 6% a year: 0.06 / 365, eight decimals. */
   @Column(name = "daily_interest_rate", precision = 18, scale = 8)
-  private BigDecimal dailyInterestRate = new BigDecimal("0.005");
+  private BigDecimal dailyInterestRate = MarginLoanService.DAILY_INTEREST_RATE;
 
   // Lifetime sum of real commission charged to this account, for statistics/history.
   @Column(name = "commission_paid_total", nullable = false, precision = 18, scale = 8)
@@ -183,7 +183,7 @@ public class TradingAccount {
   }
 
   public BigDecimal getDailyInterestRate() {
-    return dailyInterestRate == null ? new BigDecimal("0.005") : dailyInterestRate;
+    return dailyInterestRate == null ? new BigDecimal("0.00016438") : dailyInterestRate;
   }
 
   public void setDailyInterestRate(BigDecimal dailyInterestRate) {

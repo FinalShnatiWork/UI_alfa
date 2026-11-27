@@ -14,7 +14,7 @@ import { fmtLots, fmtMoney, fmtPrice, fmtSignedMoney, fmtSignedPct, priceDecimal
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { OrderConfirmModal, type OrderConfirmDetails } from '@/components/OrderConfirmModal';
 import { usePositions, useBrokerOverview, useInvalidateAfterTrade, useLivePrices, usePendingOrders, useCancelOrder, useOneClickTrading } from '@/hooks/useApi';
-import { executablePrice, livePriceFor, MAX_LOTS, MIN_LOTS, positionPnl, stopsAreValid, volumeError } from '@/lib/tradeUtils';
+import { DAILY_INTEREST_RATE, executablePrice, livePriceFor, MAX_LOTS, MIN_LOTS, positionPnl, stopsAreValid, volumeError } from '@/lib/tradeUtils';
 
 import type { PlaceOrderResponse, ClosePositionResponse } from '@/types/api';
 
@@ -822,7 +822,7 @@ export function ChartsPage() {
             required: Number(data.required ?? 0),
             cashBalance: Number(data.cashBalance ?? 0),
             creditLimit: Number(data.creditLimit ?? 10000),
-            dailyInterestRate: Number(data.dailyInterestRate ?? 0.005),
+            dailyInterestRate: Number(data.dailyInterestRate ?? DAILY_INTEREST_RATE),
             symbol,
             side,
             currency: overviewData?.currency,

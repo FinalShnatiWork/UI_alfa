@@ -6,7 +6,7 @@ import { DashboardHeader } from '@/components/DashboardHeader';
 import { SkeletonCard, SkeletonRow } from '@/components/Skeleton';
 import { AccountValueChart } from '@/components/AccountValueChart';
 import { useBrokerOverview, usePositions, useNotifications, useLivePrices, useTradeHistory } from '@/hooks/useApi';
-import { livePriceFor, positionPnl } from '@/lib/tradeUtils';
+import { annualPercentFromDaily, livePriceFor, positionPnl } from '@/lib/tradeUtils';
 import { fmtLots, fmtMoney, fmtPrice as fmtQuote, fmtSignedMoney } from '@/lib/format';
 
 /** Price quote with fixed decimals per magnitude band, so live ticks don't change the string length. */
@@ -90,8 +90,8 @@ export function DashboardPage() {
   const marginLevelPct = overview && overview.marginLevelPct != null ? Number(overview.marginLevelPct) : null;
   const hasDebt = borrowedBalance > 0;
   const interestAccrued = overview && hasDebt ? Number(overview.interestOnOpenDebt ?? 0) : 0;
-  const dailyInterestRate = overview && overview.dailyInterestRate ? Number(overview.dailyInterestRate) : 0.005;
-  const dailyInterestStr = t('common.pctPerDay', { pct: (dailyInterestRate * 100).toFixed(1) });
+  const dailyInterestRate = overview && overview.dailyInterestRate ? Number(overview.dailyInterestRate) : 0;
+  const dailyInterestStr = t('common.pctPerYear', { pct: annualPercentFromDaily(dailyInterestRate) });
 
   const isMarginCall = marginLevelPct != null && marginLevelPct < 110;
   const isLiquidationRisk = marginLevelPct != null && marginLevelPct < 100;
