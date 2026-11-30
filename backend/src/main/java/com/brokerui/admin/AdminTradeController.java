@@ -268,6 +268,9 @@ public class AdminTradeController {
           "withdrawal #" + tx.getId() + " " + tx.getAmount() + " " + ta.getCurrency() + " for " + accountLabel(ta), request);
       return ResponseEntity.ok(Map.of("ok", true, "status", "REJECTED", "newBalance", ta.getBalance()));
     }
+    if (ta.isDebtLocked()) {
+      return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "debt_locked"));
+    }
     if (ta.getBalance().compareTo(tx.getAmount()) < 0) {
       return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "insufficient_funds"));
     }
@@ -277,6 +280,7 @@ public class AdminTradeController {
     }
     ta.setBalance(ta.getBalance().subtract(tx.getAmount()));
     accountRepo.save(ta);
+    marginLoanService.rebalancePool();
     tx.setStatus("APPROVED");
     tx.setProcessedAt(Instant.now());
     transactionRepo.save(tx);
@@ -368,6 +372,29 @@ public class AdminTradeController {
                org.springframework.http.HttpStatus.NOT_FOUND, "account not found"));
       BigDecimal before = acc.getBalance() == null ? BigDecimal.ZERO : acc.getBalance();
       BigDecimal delta = req.balance().subtract(before);
+      BigDecimal debt = acc.getBorrowedBalance() == null ? BigDecimal.ZERO : acc.getBorrowedBalance();
+      if (delta.signum() > 0 && debt.signum() > 0) {
+        marginLoanService.repaySettlementOrBorrow(acc, delta, "Repaid from admin balance increase");
+        accountRepo.save(acc);
+        BigDecimal landed = acc.getBalance().subtract(before);
+        if (landed.signum() != 0) {
+          AccountTransaction tx = new AccountTransaction();
+          tx.setTradingAccount(acc);
+          tx.setTxType("ADJUSTMENT");
+          tx.setStatus("APPROVED");
+          tx.setAmount(landed);
+          tx.setCurrency(acc.getCurrency());
+          tx.setMethod("admin");
+          tx.setNote("Admin balance increase; debt repaid first");
+          tx.setProcessedAt(java.time.Instant.now());
+          transactionRepo.save(tx);
+        }
+        audit(auth, "ADMIN_BALANCE_SET",
+            accountLabel(acc) + " balance " + before + " -> " + acc.getBalance() + " " + acc.getCurrency()
+                + "; increase applied to debt first", request);
+        return Map.of("ok", true, "newBalance", acc.getBalance(),
+            "newDebt", acc.getBorrowedBalance() == null ? BigDecimal.ZERO : acc.getBorrowedBalance());
+      }
       acc.setBalance(req.balance());
       accountRepo.save(acc);
       if (delta.signum() != 0) {

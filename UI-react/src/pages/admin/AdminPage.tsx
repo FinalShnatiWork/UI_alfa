@@ -7,7 +7,7 @@ import { assetUrl } from '@/lib/assets';
 import { AdminDataTable, type AdminColumn } from './AdminDataTable';
 import { localDay, money, num, signedMoney, when } from './format';
 import { AdminNettingTab } from './AdminNettingTab';
-import type { AdminAccount, AdminAudit, AdminLoan, AdminTrade, AdminTx, AdminUser, NettingSummary, VenueHolding } from './types';
+import type { AdminAccount, AdminAudit, AdminLoan, AdminTrade, AdminTx, AdminUser, NettingSummary, TreasuryView, VenueHolding } from './types';
 
 type Tab = 'overview' | 'users' | 'trades' | 'finance' | 'transactions' | 'credit' | 'audit' | 'netting';
 
@@ -44,6 +44,7 @@ export function AdminPage() {
   const [audit, setAudit] = useState<AdminAudit[]>([]);
   const [netting, setNetting] = useState<NettingSummary | null>(null);
   const [mt5, setMt5] = useState<{ connected?: boolean; path?: string; bridgeReachable?: boolean } | null>(null);
+  const [treasury, setTreasury] = useState<TreasuryView | null>(null);
 
   const usersById = useMemo(() => {
     const m: Record<number, AdminUser> = {};
@@ -59,7 +60,7 @@ export function AdminPage() {
       setLoading(false);
       return;
     }
-    const [u, t, a, x, l, au, n, m] = await Promise.all([
+    const [u, t, a, x, l, au, n, m, cash] = await Promise.all([
       adminGet<AdminUser[]>('/users'),
       adminGet<AdminTrade[]>('/trades'),
       adminGet<AdminAccount[]>('/accounts'),
@@ -68,6 +69,7 @@ export function AdminPage() {
       adminGet<AdminAudit[]>('/audit'),
       adminGet<NettingSummary>('/netting/summary'),
       adminGet<{ connected?: boolean; path?: string; bridgeReachable?: boolean }>('/mt5/status'),
+      adminGet<TreasuryView>('/treasury'),
     ]);
     setUsers(u ?? []);
     setTrades(t ?? []);
@@ -77,6 +79,7 @@ export function AdminPage() {
     setAudit([...(au ?? [])].reverse());
     setNetting(n);
     setMt5(m);
+    setTreasury(cash);
     setLoading(false);
   }, []);
 
@@ -162,7 +165,7 @@ export function AdminPage() {
           {tab === 'trades' ? <TradesTab trades={trades} usersById={usersById} /> : null}
           {tab === 'finance' ? <AccountsTab accounts={accounts} usersById={usersById} onChanged={load} /> : null}
           {tab === 'transactions' ? <TxTab txs={txs} accounts={accounts} usersById={usersById} onChanged={() => void load()} /> : null}
-          {tab === 'credit' ? <CreditTab accounts={accounts} loans={loans} usersById={usersById} onChanged={load} /> : null}
+          {tab === 'credit' ? <CreditTab accounts={accounts} loans={loans} usersById={usersById} treasury={treasury} onChanged={load} /> : null}
           {tab === 'audit' ? <AuditTab audit={audit} usersById={usersById} /> : null}
           {tab === 'netting' ? <AdminNettingTab /> : null}
         </div>
@@ -725,10 +728,71 @@ function TxTab({ txs, accounts, usersById, onChanged }: { txs: AdminTx[]; accoun
   );
 }
 
-function CreditTab({ accounts, loans, usersById, onChanged }: {
+function ratioPct(value: number | string | null | undefined, digits = 2): string {
+  if (value == null || value === '') return '–';
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '–';
+  return `${(n * 100).toFixed(digits)}%`;
+}
+
+function TreasuryPanel({ data, onChanged }: { data: TreasuryView | null; onChanged: () => void }) {
+  const [draft, setDraft] = useState<{ markup: string; share: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const markupPct = draft?.markup ?? (data ? (num(data.markup) * 100).toFixed(2) : '1.50');
+  const sharePct = draft?.share ?? (data ? (num(data.lendShare) * 100).toFixed(0) : '50');
+  if (!data) {
+    return <section className="card admin-card"><p className="text-muted">Treasury figures are not loaded.</p></section>;
+  }
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    await adminPost('/treasury/policy', {
+      markup: Number(markupPct) / 100,
+      idleLendShare: Number(sharePct) / 100,
+    });
+    setSaving(false);
+    setDraft(null);
+    onChanged();
+  }
+  const quote = data.quotePresent
+    ? `${ratioPct(data.benchmark)} on ${data.benchmarkDate || '–'}${data.quoteStale ? ' · stale' : ''}`
+    : 'No quote yet';
+  return (
+    <section className="card admin-card">
+      <h3>Cash desk</h3>
+      <p className="text-muted">Client balances do not move when the house uses idle cash. Only this screen shows that.</p>
+      <div className="admin-stat-grid">
+        <Kpi label="Clients" value={String(data.clients)} />
+        <Kpi label="Average on account" value={money(data.averageDeposit)} sub="Cash plus margin in trades" />
+        <Kpi label="Average in trades" value={money(data.averageUsed)} />
+        <Kpi label="Average sitting" value={money(data.averageIdle)} sub={ratioPct(data.idleShareOfDeposit, 0) + ' of the account'} />
+        <Kpi label="Sitting in total" value={money(data.totalIdle)} />
+        <Kpi label="Can be lent" value={money(data.lendable)} sub={ratioPct(data.lendShare, 0) + ' of what is sitting'} />
+        <Kpi label="Lent from clients" value={money(data.poolDrawn)} sub={money(data.poolHeadroom) + ' still free to lend'} />
+        <Kpi label="Borrowed outside" value={money(data.externalDrawn)} sub={data.externalAnnual == null ? 'No price' : ratioPct(data.externalAnnual) + ' blended'} />
+        <Kpi label="Client rate" value={data.clientAnnual == null ? '–' : ratioPct(data.clientAnnual)} sub={'Markup ' + ratioPct(data.markup)} />
+        <Kpi label="External cost so far" value={money(data.interestExpense)} sub="What the outside quote would have cost" />
+      </div>
+      <p className="text-muted">Dollar benchmark: {quote}. Client price = that quote’s tier + markup. Outside cost uses a 360-day year; the client is charged over 365.</p>
+      <form className="admin-actions" onSubmit={(e) => void save(e)}>
+        <label className="text-muted">Markup, percentage points
+          <input className="admin-input" value={markupPct} onChange={(e) => setDraft({ markup: e.target.value, share: sharePct })} />
+        </label>
+        <label className="text-muted">Share of sitting cash that can be lent
+          <input className="admin-input" value={sharePct} onChange={(e) => setDraft({ markup: markupPct, share: e.target.value })} />
+        </label>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>Save</button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => void adminPost('/treasury/refresh-quote').then(onChanged)}>Read IBKR quote</button>
+      </form>
+    </section>
+  );
+}
+
+function CreditTab({ accounts, loans, usersById, treasury, onChanged }: {
   accounts: AdminAccount[];
   loans: AdminLoan[];
   usersById: Record<number, AdminUser>;
+  treasury: TreasuryView | null;
   onChanged: () => void;
 }) {
   const [type, setType] = useState('');
@@ -737,6 +801,7 @@ function CreditTab({ accounts, loans, usersById, onChanged }: {
   const filtered = type ? loans.filter((e) => e.entryType === type) : loans;
   return (
     <div className="admin-stack admin-fill">
+      <TreasuryPanel data={treasury} onChanged={onChanged} />
       <div className="admin-stat-grid">
         <Kpi label="In debt" value={`${inDebt.length} / ${accounts.length}`} />
         <Kpi label="Borrowed" value={money(inDebt.reduce((s, a) => s + num(a.borrowedBalance), 0))} />
@@ -745,7 +810,7 @@ function CreditTab({ accounts, loans, usersById, onChanged }: {
         <Kpi label="At risk (&lt;110%)" value={String(inDebt.filter((a) => a.marginLevelPct != null && num(a.marginLevelPct) < 110).length)} />
       </div>
       <div className="card admin-card">
-        <p className="text-muted">$10,000 limit · 6% per year · 110% call · 100% liquidation</p>
+        <p className="text-muted">$10,000 limit · rate is the dollar quote plus the markup · 110% call · 100% liquidation. A debt left after liquidation stays, and the account locks.</p>
         <div className="admin-actions">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void adminPost('/margin-loans/run-interest').then(onChanged)}>Run daily interest</button>
           <button type="button" className="btn btn-danger btn-sm" onClick={() => void adminPost('/margin-loans/run-liquidation-check').then(onChanged)}>Run liquidation check</button>

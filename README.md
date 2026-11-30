@@ -218,7 +218,7 @@ When a trade needs more cash than the account balance, the backend automatically
 | Parameter | Value |
 |-----------|-------|
 | Credit limit | $10,000 per account |
-| Interest rate | 6% per year on borrowed balance, charged as that divided by 365 each day |
+| Interest rate | The published dollar borrowing price plus a house markup, charged daily. Idle client cash can back part of a loan without leaving their accounts. |
 | Margin call | Warning when margin level drops below 110% |
 | Liquidation | Positions force-closed when margin level drops below 100% |
 

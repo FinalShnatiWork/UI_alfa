@@ -30,11 +30,8 @@ import org.springframework.test.util.ReflectionTestUtils;
  * They run the same pick-next-position and write-off steps as the live path; only the close
  * itself is done at market instead of through the internal book.
  * <p>
- * Bug: before the fix, {@code liquidateAccount()} wrote off ANY remaining debt to zero once
- * the loop finished, even when the loop stopped early because the margin level had already
- * recovered above {@link MarginLoanService#MARGIN_CALL_LEVEL} (meaning the client still had
- * enough collateral to cover the remaining debt normally). The fix only forgives debt when
- * every position has actually been liquidated and it is genuinely unpayable.
+ * A debt left after every position is gone stays a debt and locks the account.
+ * Debt is not forgiven just because the loop stopped early while positions were still open.
  */
 class MarginLoanServiceLiquidationTest {
 
@@ -113,7 +110,7 @@ class MarginLoanServiceLiquidationTest {
   }
 
   @Test
-  void writeOffRowShowsZeroDebtAfter() {
+  void residualDebtStaysAndLocksOnce() {
     TradingAccount ta = account(BigDecimal.ZERO, new BigDecimal("250"), 100);
     ta.setLastInterestAt(Instant.now());
     setUp(ta, List.of());
@@ -123,10 +120,14 @@ class MarginLoanServiceLiquidationTest {
     org.mockito.ArgumentCaptor<MarginLoanLedger> row = org.mockito.ArgumentCaptor.forClass(MarginLoanLedger.class);
     verify(ledgerRepo).save(row.capture());
     assertEquals("LIQUIDATION", row.getValue().getEntryType());
-    assertEquals(0, row.getValue().getAmount().compareTo(new BigDecimal("250")));
-    assertEquals(0, row.getValue().getBorrowedAfter().signum());
-    assertEquals(0, ta.getBorrowedBalance().signum());
-    assertEquals(null, ta.getLastInterestAt());
+    assertEquals(0, row.getValue().getAmount().signum());
+    assertEquals(0, row.getValue().getBorrowedAfter().compareTo(new BigDecimal("250")));
+    assertEquals(0, ta.getBorrowedBalance().compareTo(new BigDecimal("250")));
+    assertTrue(ta.isDebtLocked());
+    assertTrue(ta.getLastInterestAt() != null);
+
+    service.finishLiquidation(1L);
+    verify(ledgerRepo, times(1)).save(any(MarginLoanLedger.class));
   }
 
   @Test
@@ -175,8 +176,9 @@ class MarginLoanServiceLiquidationTest {
     service.liquidateAccount(1L);
 
     assertTrue(livePositions.isEmpty(), "the only position should have been liquidated");
-    assertEquals(0, ta.getBorrowedBalance().compareTo(BigDecimal.ZERO),
-        "genuinely unpayable debt (no positions left) must still be written off as before");
+    assertTrue(ta.getBorrowedBalance().compareTo(BigDecimal.ZERO) > 0,
+        "uncovered debt stays on the client — got " + ta.getBorrowedBalance());
+    assertTrue(ta.isDebtLocked());
   }
 
   @Test
@@ -241,7 +243,9 @@ class MarginLoanServiceLiquidationTest {
 
     verify(netting, times(2)).offerClose(anyLong(), eq("LIQUIDATION"));
     assertTrue(livePositions.isEmpty());
-    assertEquals(0, ta.getBorrowedBalance().compareTo(BigDecimal.ZERO), "unpayable debt is written off once nothing is open");
+    assertEquals(0, ta.getBorrowedBalance().compareTo(new BigDecimal("80")),
+        "the close mock does not settle cash, so the debt remains and is locked");
+    assertTrue(ta.isDebtLocked());
   }
 
   @Test

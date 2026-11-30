@@ -837,6 +837,7 @@ export function ChartsPage() {
 
         const knownErrors: Record<string, string> = {
           credit_limit_exceeded: t('trading.errCreditLimitExceeded'),
+          debt_locked: t('trading.errDebtLocked'),
           insufficient_funds: t('trading.errInsufficientFunds'),
           insufficient_funds_for_short: t('trading.errInsufficientFunds'),
           price_unavailable: t('trading.errPriceUnavailable'),

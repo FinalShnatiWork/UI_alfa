@@ -48,6 +48,8 @@ export interface BrokerOverview {
   pendingWithdrawal?: number | string;
   commissionPaidTotal?: number | string;
   dailyInterestRate?: number | string;
+  /** Liquidation left a debt and no positions. New trades and withdrawals are closed. */
+  debtLocked?: boolean;
 }
 
 

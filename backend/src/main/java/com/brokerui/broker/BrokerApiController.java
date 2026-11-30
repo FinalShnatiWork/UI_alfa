@@ -156,8 +156,8 @@ public class BrokerApiController {
     return ResponseEntity.ok(new BrokerOverviewDto(ta.getId(), ta.getAccountType(), ta.getCurrency(), ta.getLeverage(),
         ta.getBalance(), liveEquity, marginUsed, freeMargin,
         ta.getBorrowedBalance(), ta.getCreditLimit(), marginLevelPct, ta.getInterestAccruedTotal(),
-        ta.getCommissionPaidTotal(), ta.getDailyInterestRate(), marginLoanService.interestOnOpenDebt(ta),
-        settledValue, pendingOut));
+        ta.getCommissionPaidTotal(), marginLoanService.quotedDailyRate(ta), marginLoanService.interestOnOpenDebt(ta),
+        settledValue, pendingOut, ta.isDebtLocked()));
   }
 
   @Transactional(readOnly = true)@GetMapping("/positions")
@@ -211,6 +211,9 @@ public class BrokerApiController {
     }
     BigDecimal reserved = BigDecimal.ZERO;
     if ("WITHDRAWAL".equals(type)) {
+      if (ta.isDebtLocked()) {
+        return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "debt_locked"));
+      }
       // Cash stays on the account until an admin approves. Pending requests already
       // reserve their amount, so a second request cannot spend the same cash twice.
       reserved = pendingWithdrawals(ta.getId());
@@ -399,6 +402,9 @@ public class BrokerApiController {
       BrokerOrder earlier = orderRepo.findByTradingAccountIdAndIdempotencyKey(ta.getId(), idempotencyKey).orElse(null);
       if (earlier != null) return done(repeatedOrder(earlier, body, ta));
     }
+    if (ta.isDebtLocked()) {
+      return done(ResponseEntity.badRequest().body(Map.of("ok", false, "error", "debt_locked")));
+    }
 
     if (body.symbolCode() == null || body.side() == null || body.quantity() == null) {
       return done(ResponseEntity.badRequest().body(Map.of("ok", false, "error", "missing_fields")));
@@ -540,7 +546,7 @@ public class BrokerApiController {
             "required", required,
             "cashBalance", ta.getBalance(),
             "creditLimit", ta.getCreditLimit(),
-            "dailyInterestRate", ta.getDailyInterestRate()
+            "dailyInterestRate", marginLoanService.quotedDailyRate(ta)
         )));
       }
     }

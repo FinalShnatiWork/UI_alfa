@@ -109,6 +109,16 @@ class PlaceOrderGuardsTest {
   }
 
   @Test
+  void debtLockRefusesTheOrderBeforeAnyReservation() {
+    ta.setDebtLocked(true);
+    ResponseEntity<?> r = place("BTCUSD", "0.01", "MARKET", null);
+    assertEquals(400, r.getStatusCode().value());
+    assertEquals("debt_locked", error(r));
+    verify(marginLoanService, never()).tryCoverShortfall(any(), any(), any(), any());
+    verify(orderRepo, never()).save(any(BrokerOrder.class));
+  }
+
+  @Test
   void unknownSymbolIsRefusedBeforeAnyReservation() {
     ResponseEntity<?> r = place("FOOBAR", "0.01", "MARKET", null);
     assertEquals(400, r.getStatusCode().value());

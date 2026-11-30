@@ -148,6 +148,20 @@ export function DashboardPage() {
           )}
         </div>
 
+        {!isLoading && overview?.debtLocked && (
+          <div
+            className="card mb-20"
+            style={{
+              padding: '14px 20px',
+              background: 'var(--red-soft)',
+              border: '1px solid var(--red)',
+            }}
+          >
+            <div style={{ fontWeight: 700, color: 'var(--red)' }}>{t('dashboard.debtLockedTitle')}</div>
+            <div style={{ fontSize: '0.85rem', marginTop: 4 }}>{t('dashboard.debtLockedBody')}</div>
+          </div>
+        )}
+
         {/* ── Credit line / margin call banner ── */}
         {!isLoading && hasDebt && isMarginCall && (
           <div

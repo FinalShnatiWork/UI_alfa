@@ -42,6 +42,12 @@ public class MarginLoanLedger {
   @Column(name = "balance_after", nullable = false, precision = 18, scale = 8)
   private BigDecimal balanceAfter;
 
+  @Column(name = "pool_amount", nullable = false, precision = 18, scale = 8)
+  private BigDecimal poolAmount = BigDecimal.ZERO;
+
+  @Column(name = "external_amount", nullable = false, precision = 18, scale = 8)
+  private BigDecimal externalAmount = BigDecimal.ZERO;
+
   @Column(length = 255)
   private String note;
 
@@ -95,6 +101,22 @@ public class MarginLoanLedger {
 
   public String getNote() {
     return note;
+  }
+
+  public BigDecimal getPoolAmount() {
+    return poolAmount == null ? BigDecimal.ZERO : poolAmount;
+  }
+
+  public void setPoolAmount(BigDecimal poolAmount) {
+    this.poolAmount = poolAmount;
+  }
+
+  public BigDecimal getExternalAmount() {
+    return externalAmount == null ? BigDecimal.ZERO : externalAmount;
+  }
+
+  public void setExternalAmount(BigDecimal externalAmount) {
+    this.externalAmount = externalAmount;
   }
 
   public void setNote(String note) {

@@ -19,6 +19,7 @@ public record BrokerOverviewDto(
     BigDecimal dailyInterestRate,
     BigDecimal interestOnOpenDebt,
     BigDecimal settledValue,
-    BigDecimal pendingWithdrawal) {}
+    BigDecimal pendingWithdrawal,
+    boolean debtLocked) {}
 
 

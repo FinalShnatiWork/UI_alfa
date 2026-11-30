@@ -97,6 +97,31 @@ export interface NettingSummary {
   limitWaitMs?: number;
 }
 
+export interface TreasuryView {
+  clients: number;
+  averageDeposit?: number | string;
+  averageUsed?: number | string;
+  averageIdle?: number | string;
+  totalIdle?: number | string;
+  idleShareOfDeposit?: number | string;
+  lendShare?: number | string;
+  lendable?: number | string;
+  poolDrawn?: number | string;
+  poolHeadroom?: number | string;
+  externalDrawn?: number | string;
+  benchmark?: number | string | null;
+  benchmarkDate?: string | null;
+  externalAnnual?: number | string | null;
+  markup?: number | string;
+  clientAnnual?: number | string | null;
+  quotePresent?: boolean;
+  quoteStale?: boolean;
+  quoteFetchedAt?: string | null;
+  interestExpense?: number | string;
+  benchmarkUrl?: string;
+  ratesUrl?: string;
+}
+
 export interface VenueHolding {
   symbol: string;
   quantity: number | string;

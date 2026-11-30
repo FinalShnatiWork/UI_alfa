@@ -58,9 +58,21 @@ public class TradingAccount {
   @Column(name = "credit_limit", precision = 18, scale = 8)
   private BigDecimal creditLimit = new BigDecimal("10000.00");
 
-  /** Daily slice of 6% a year: 0.06 / 365, eight decimals. */
+  /** Daily slice of the house credit price (external quote plus markup). */
   @Column(name = "daily_interest_rate", precision = 18, scale = 8)
   private BigDecimal dailyInterestRate = MarginLoanService.DAILY_INTEREST_RATE;
+
+  /** Principal backed by other clients' idle cash. Their balances are not reduced. */
+  @Column(name = "funded_from_pool", nullable = false, precision = 18, scale = 8)
+  private BigDecimal fundedFromPool = BigDecimal.ZERO;
+
+  /** Principal booked against the external dollar quote. */
+  @Column(name = "funded_from_external", nullable = false, precision = 18, scale = 8)
+  private BigDecimal fundedFromExternal = BigDecimal.ZERO;
+
+  /** Liquidation left a debt and no positions. New trades and withdrawals stay closed. */
+  @Column(name = "debt_locked", nullable = false)
+  private boolean debtLocked = false;
 
   // Lifetime sum of real commission charged to this account, for statistics/history.
   @Column(name = "commission_paid_total", nullable = false, precision = 18, scale = 8)
@@ -188,6 +200,30 @@ public class TradingAccount {
 
   public void setDailyInterestRate(BigDecimal dailyInterestRate) {
     this.dailyInterestRate = dailyInterestRate;
+  }
+
+  public BigDecimal getFundedFromPool() {
+    return fundedFromPool == null ? BigDecimal.ZERO : fundedFromPool;
+  }
+
+  public void setFundedFromPool(BigDecimal fundedFromPool) {
+    this.fundedFromPool = fundedFromPool;
+  }
+
+  public BigDecimal getFundedFromExternal() {
+    return fundedFromExternal == null ? BigDecimal.ZERO : fundedFromExternal;
+  }
+
+  public void setFundedFromExternal(BigDecimal fundedFromExternal) {
+    this.fundedFromExternal = fundedFromExternal;
+  }
+
+  public boolean isDebtLocked() {
+    return debtLocked;
+  }
+
+  public void setDebtLocked(boolean debtLocked) {
+    this.debtLocked = debtLocked;
   }
 
   public boolean isSimulated() { return simulated; }
