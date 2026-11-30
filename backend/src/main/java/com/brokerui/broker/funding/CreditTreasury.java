@@ -43,6 +43,7 @@ public class CreditTreasury {
   @Autowired(required = false)
   private SchedulerLeader schedulerLeader;
 
+  @Autowired
   public CreditTreasury(
       TradingAccountRepository accountRepo,
       PositionRepository positionRepo,
@@ -146,12 +147,15 @@ public class CreditTreasury {
     FundingPolicy policy = policy();
     Books books = measure(null);
     FundingRateObservation quote = latestQuote();
-    List<CreditMath.Tier> tiers = tiers();
     BigDecimal benchmark = quote == null ? null : quote.getBenchmark();
+    List<CreditMath.Tier> tiers = tiers();
+    // What the house would pay IBKR on the book it already has (tiers get cheaper above $100k).
     BigDecimal externalAnnual = CreditMath.blendedAnnual(books.externalDrawn, tiers, benchmark);
-    BigDecimal marginal = CreditMath.marginalAnnual(books.externalDrawn, tiers, benchmark);
+    // The price we quote clients is the published first tier, plus our markup.
+    // One account's large debt must not make everyone else's rate jump to another tier.
+    BigDecimal headline = CreditMath.marginalAnnual(BigDecimal.ZERO, tiers, benchmark);
     BigDecimal markup = CreditMath.nz(policy.getMarkup());
-    BigDecimal clientAnnual = marginal == null ? null : marginal.add(markup);
+    BigDecimal clientAnnual = headline == null ? null : headline.add(markup);
     BigDecimal lendable = CreditMath.lendable(books.idle, policy.getIdleLendShare());
     BigDecimal headroom = lendable.subtract(books.poolDrawn);
     if (headroom.signum() < 0) headroom = BigDecimal.ZERO;
@@ -190,11 +194,9 @@ public class CreditTreasury {
   @Transactional(readOnly = true)
   public BigDecimal clientDailyRate() {
     FundingPolicy policy = policy();
-    Books books = measure(null);
-    BigDecimal benchmark = benchmarkRatio();
-    BigDecimal marginal = CreditMath.marginalAnnual(books.externalDrawn, tiers(), benchmark);
-    if (marginal == null) return null;
-    return CreditMath.dailySlice(marginal.add(CreditMath.nz(policy.getMarkup())), policy.getClientDayCount());
+    BigDecimal headline = CreditMath.marginalAnnual(BigDecimal.ZERO, tiers(), benchmarkRatio());
+    if (headline == null) return null;
+    return CreditMath.dailySlice(headline.add(CreditMath.nz(policy.getMarkup())), policy.getClientDayCount());
   }
 
   /**
