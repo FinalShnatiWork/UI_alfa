@@ -77,6 +77,52 @@ class MoneyHelpersTest {
   }
 
   @Test
+  void dannyCanBorrowSevenThousandOnThreeThousandOfHisOwn() {
+    assertFalse(MarginLoanService.loanIsTooThin(
+        new BigDecimal("3000"), BigDecimal.ZERO, new BigDecimal("3000"),
+        new BigDecimal("10000"), new BigDecimal("10000")));
+  }
+
+  @Test
+  void noOwnMoneyIsTooThinToBorrow() {
+    assertTrue(MarginLoanService.loanIsTooThin(
+        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+        new BigDecimal("100"), new BigDecimal("101")));
+  }
+
+  @Test
+  void openProfitDoesNotUnlockALoanThatTheMarginAloneCannotCarry() {
+    BigDecimal marginAlone = new BigDecimal("21");
+    BigDecimal nextMargin = new BigDecimal("70");
+    assertTrue(MarginLoanService.loanIsTooThin(
+        BigDecimal.ZERO, BigDecimal.ZERO, marginAlone, nextMargin, nextMargin));
+    BigDecimal withPaperProfit = marginAlone.add(new BigDecimal("10"));
+    assertFalse(MarginLoanService.loanIsTooThin(
+        BigDecimal.ZERO, BigDecimal.ZERO, withPaperProfit, nextMargin, nextMargin));
+  }
+
+  @Test
+  void openLossStillBlocksTheNextLoan() {
+    BigDecimal margin = new BigDecimal("49");
+    BigDecimal next = new BigDecimal("70");
+    assertFalse(MarginLoanService.loanIsTooThin(
+        BigDecimal.ZERO, BigDecimal.ZERO, margin, next, next));
+    BigDecimal afterLoss = margin.subtract(new BigDecimal("25"));
+    assertTrue(MarginLoanService.loanIsTooThin(
+        BigDecimal.ZERO, BigDecimal.ZERO, afterLoss, next, next));
+  }
+
+  @Test
+  void thirtyPercentOfTheMarginIsJustEnough() {
+    assertFalse(MarginLoanService.loanIsTooThin(
+        new BigDecimal("30"), BigDecimal.ZERO, new BigDecimal("30"),
+        new BigDecimal("100"), new BigDecimal("101")));
+    assertTrue(MarginLoanService.loanIsTooThin(
+        new BigDecimal("29"), BigDecimal.ZERO, new BigDecimal("29"),
+        new BigDecimal("100"), new BigDecimal("101")));
+  }
+
+  @Test
   void volumeRules() {
     assertNull(ContractSpecs.volumeError(new BigDecimal("0.01")));
     assertNull(ContractSpecs.volumeError(new BigDecimal("100")));

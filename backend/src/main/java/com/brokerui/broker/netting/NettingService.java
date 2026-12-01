@@ -341,10 +341,13 @@ public class NettingService {
     return result(in, matches);
   }
 
-  /** A close waits the same window as a marketable limit, then leaves at the bid or ask. */
+  /**
+   * A close waits the same window as a marketable limit, then leaves at the bid or ask.
+   * A forced close does not wait: every second on the book is more loss past the client's money.
+   */
   private void waitThenExternal(BrokerOrder in, TradingAccount inTa, BigDecimal left, BigDecimal mid, Instant now, Pending pending) {
     if (CANCELLED.equals(in.getStatus()) || REJECTED.equals(in.getStatus())) return;
-    long wait = props.getLimitWaitMs();
+    long wait = "LIQUIDATION".equals(in.getClientTag()) ? 0 : props.getLimitWaitMs();
     Instant deadline = in.getNetDeadline();
     if (wait > 0 && (deadline == null || now.isBefore(deadline))) {
       if (deadline == null) {

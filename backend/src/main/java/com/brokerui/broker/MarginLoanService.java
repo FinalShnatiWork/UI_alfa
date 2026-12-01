@@ -42,7 +42,21 @@ public class MarginLoanService {
   public static final BigDecimal MARGIN_CALL_LEVEL = new BigDecimal("1.10"); // 110%
 
   /** Below this margin level positions are force-liquidated. */
-  public static final BigDecimal LIQUIDATION_LEVEL = new BigDecimal("1.00"); // 100%
+  public static final BigDecimal LIQUIDATION_LEVEL = new BigDecimal("1.05"); // 105%
+
+  /**
+   * A new loan has to leave coverage at least here. That is the client's own money
+   * covering the commission and about 30% of the new margin, the same shape as the
+   * $3,000 / $7,000 example.
+   */
+  public static final BigDecimal MIN_OPENING_COVERAGE = new BigDecimal("1.40");
+
+  /**
+   * Stop-out for an account without debt: positions are closed, worst first, once the client's
+   * own money left in the account is down to this share of the locked margin. The leftover pays
+   * the closing spread and commission, so a normal fall ends near zero instead of in a loan.
+   */
+  public static final BigDecimal STOP_OUT_LEVEL = new BigDecimal("0.20"); // 20% of margin
 
   private final TradingAccountRepository accountRepo;
   private final PositionRepository positionRepo;
@@ -104,6 +118,26 @@ public class MarginLoanService {
    * @return true if the amount was covered (balance debited and/or borrowed), false if it
    *         would exceed the credit limit and the trade must be rejected
    */
+  /**
+   * True when borrowing {@code required} would leave collateral below {@link #MIN_OPENING_COVERAGE}
+   * of the debt. {@code margin} is the part of {@code required} that stays locked in the position.
+   */
+  public boolean loanIsTooThin(TradingAccount ta, BigDecimal margin, BigDecimal required) {
+    return loanIsTooThin(ta.getBalance(), ta.getBorrowedBalance(), openingCollateral(ta), margin, required);
+  }
+
+  static boolean loanIsTooThin(BigDecimal balance, BigDecimal debt, BigDecimal collateral,
+      BigDecimal margin, BigDecimal required) {
+    BigDecimal cash = balance == null ? BigDecimal.ZERO : balance;
+    BigDecimal need = required == null ? BigDecimal.ZERO : required;
+    if (need.compareTo(cash) <= 0) return false;
+    BigDecimal debtAfter = (debt == null ? BigDecimal.ZERO : debt).add(need.subtract(cash));
+    if (debtAfter.signum() <= 0) return false;
+    BigDecimal cover = (collateral == null ? BigDecimal.ZERO : collateral).subtract(cash)
+        .add(margin == null ? BigDecimal.ZERO : margin);
+    return cover.compareTo(debtAfter.multiply(MIN_OPENING_COVERAGE)) < 0;
+  }
+
   public boolean tryCoverShortfall(TradingAccount ta, BigDecimal required, AppUser user, HttpServletRequest request) {
     if (required.compareTo(BigDecimal.ZERO) <= 0) return true;
 
@@ -166,8 +200,9 @@ public class MarginLoanService {
    * Applies the proceeds of a settlement (position close, order cancel refund, etc.) to
    * the account. A positive amount first repays outstanding debt, with any remainder
    * credited to cash. A negative amount (a net loss) is deducted from cash first and,
-   * if cash is insufficient, added to the debt — uncapped by the credit limit, since a
-   * loss already happened and the liquidation engine is responsible for resolving excess debt.
+   * if cash is insufficient, added to the debt. The part that still fits in the idle-cash
+   * pot is taken from there, because that money costs the house nothing. Only what the pot
+   * cannot cover is an outside loan.
    *
    * @param ta     trading account (already locked by caller)
    * @param amount signed settlement amount (margin returned + realized P/L)
@@ -215,7 +250,16 @@ public class MarginLoanService {
     BigDecimal extra = loss.subtract(ta.getBalance());
     ta.setBalance(BigDecimal.ZERO);
     BigDecimal debt = ta.getBorrowedBalance() == null ? BigDecimal.ZERO : ta.getBorrowedBalance();
-    CreditMath.Split funded = fund(ta, extra, false);
+    BigDecimal limit = ta.getCreditLimit() == null ? CREDIT_LIMIT : ta.getCreditLimit();
+    BigDecimal room = limit.subtract(debt);
+    if (room.signum() < 0) room = BigDecimal.ZERO;
+    BigDecimal poolEligible = extra.min(room);
+    BigDecimal forcedExternal = extra.subtract(poolEligible);
+    CreditMath.Split funded = poolEligible.signum() > 0 ? fund(ta, poolEligible, false) : CreditMath.Split.none();
+    if (forcedExternal.signum() > 0) {
+      ta.setFundedFromExternal(CreditMath.nz(ta.getFundedFromExternal()).add(forcedExternal));
+      funded = new CreditMath.Split(funded.pool(), funded.external().add(forcedExternal), false);
+    }
     ta.setBorrowedBalance(debt.add(extra));
     if (ta.getLastInterestAt() == null) {
       ta.setLastInterestAt(Instant.now()); // interest clock starts from first debt
@@ -236,7 +280,10 @@ public class MarginLoanService {
       BigDecimal house = treasury.clientDailyRate();
       if (house != null) return house;
     }
-    if (ta != null && ta.getDailyInterestRate() != null) return ta.getDailyInterestRate();
+    if (ta != null && ta.getDailyInterestRate() != null
+        && ta.getDailyInterestRate().compareTo(new BigDecimal("0.001")) <= 0) {
+      return ta.getDailyInterestRate();
+    }
     return DAILY_INTEREST_RATE;
   }
 
@@ -310,13 +357,51 @@ public class MarginLoanService {
     return equityAfter.divide(debt, 4, RoundingMode.HALF_UP);
   }
 
+  /** True when an account without debt has burned its own money down to the stop-out level. */
+  public boolean stopOutDue(TradingAccount ta) {
+    List<Position> positions = openPositions(ta);
+    if (positions == null || positions.isEmpty()) return false;
+    BigDecimal closingFees = BigDecimal.ZERO;
+    for (Position p : positions) {
+      closingFees = closingFees.add(TradingFees.calculateCommission(p.getSymbolCode(), p.getQuantity(), markPrice(p)));
+    }
+    return ownMoneyIsGone(AccountEquity.collateral(ta, positions, priceService),
+        AccountEquity.marginUsed(ta, positions, priceService), closingFees);
+  }
+
+  /**
+   * Crypto pays 0.15% of notional to close, which at 1:100 is 15% of its margin, so the
+   * closing commission is kept on top of the share of margin.
+   */
+  static boolean ownMoneyIsGone(BigDecimal collateral, BigDecimal marginUsed, BigDecimal closingFees) {
+    BigDecimal left = collateral == null ? BigDecimal.ZERO : collateral;
+    BigDecimal margin = marginUsed == null ? BigDecimal.ZERO : marginUsed;
+    BigDecimal fees = closingFees == null ? BigDecimal.ZERO : closingFees;
+    return left.compareTo(margin.multiply(STOP_OUT_LEVEL).add(fees)) <= 0;
+  }
+
+  private BigDecimal markPrice(Position p) {
+    try {
+      double live = priceService.getLivePrice(p.getSymbolCode());
+      if (live > 0) return BigDecimal.valueOf(live);
+    } catch (Exception e) {
+      log.debug("No live quote for {}: {}", p.getSymbolCode(), e.getMessage());
+    }
+    return p.getAvgPrice();
+  }
+
   private List<Position> openPositions(TradingAccount ta) {
     return positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(ta.getId());
   }
 
-  /** Margin-level basis: see {@link AccountEquity#collateral}. */
+  /** Margin-level basis: see {@link AccountEquity#collateral}. Open profit counts here. */
   private BigDecimal collateral(TradingAccount ta) {
     return AccountEquity.collateral(ta, openPositions(ta), priceService);
+  }
+
+  /** Basis for a new loan. Open profit is left out; an open loss still reduces the cover. */
+  private BigDecimal openingCollateral(TradingAccount ta) {
+    return AccountEquity.collateralForNewLoan(ta, openPositions(ta), priceService);
   }
 
   private BigDecimal floatingPnl(Position p) {
@@ -376,10 +461,7 @@ public class MarginLoanService {
     BigDecimal debt = ta.getBorrowedBalance();
     if (debt == null || debt.compareTo(BigDecimal.ZERO) <= 0) return;
 
-    BigDecimal quoted = treasury == null ? null : treasury.clientDailyRate();
-    BigDecimal rate = quoted != null
-        ? quoted
-        : (ta.getDailyInterestRate() == null ? DAILY_INTEREST_RATE : ta.getDailyInterestRate());
+    BigDecimal rate = quotedDailyRate(ta);
     ta.setDailyInterestRate(rate);
     BigDecimal interest = debt.multiply(rate).setScale(8, RoundingMode.HALF_UP);
     ta.setBorrowedBalance(debt.add(interest));
@@ -387,13 +469,14 @@ public class MarginLoanService {
         (ta.getInterestAccruedTotal() == null ? BigDecimal.ZERO : ta.getInterestAccruedTotal()).add(interest));
     ta.setLastInterestAt(Instant.now());
     accountRepo.save(ta);
-    String rateDisplay = rate.multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString();
-    writeLedger(ta, "INTEREST", interest, "Daily interest charge (" + rateDisplay + "%/day)");
+    String rateDisplay = rate.multiply(new BigDecimal("36500")).setScale(2, RoundingMode.HALF_UP).toPlainString();
+    writeLedger(ta, "INTEREST", interest, "Daily interest charge (" + rateDisplay + "%/year)");
   }
 
   /**
    * Monitors margin level for every indebted account and force-liquidates positions
-   * when equity drops too close to the outstanding debt.
+   * when equity drops too close to the outstanding debt. Accounts without debt are
+   * stopped out at {@link #STOP_OUT_LEVEL}.
    */
   @Scheduled(fixedDelay = 10_000)
   public void checkLiquidationsTick() {
@@ -415,6 +498,17 @@ public class MarginLoanService {
         liquidateAccount(ref.getId());
       } catch (Exception e) {
         log.error("[MarginLoan] Failed to liquidate account #{}: {}", ref.getId(), e.getMessage());
+      }
+    }
+    for (Long accountId : positionRepo.findAccountIdsWithPositions()) {
+      TradingAccount ref = accountRepo.findById(accountId).orElse(null);
+      if (ref == null || ref.isDebtLocked()) continue;
+      if (ref.getBorrowedBalance() != null && ref.getBorrowedBalance().signum() > 0) continue;
+      if (!stopOutDue(ref)) continue;
+      try {
+        liquidateAccount(accountId);
+      } catch (Exception e) {
+        log.error("[MarginLoan] Failed to stop out account #{}: {}", accountId, e.getMessage());
       }
     }
   }
@@ -452,15 +546,21 @@ public class MarginLoanService {
   public Long nextLiquidationPosition(Long accountId) {
     TradingAccount ta = accountRepo.findByIdForUpdate(accountId).orElse(null);
     if (ta == null) return null;
-    if (ta.getBorrowedBalance() == null || ta.getBorrowedBalance().compareTo(BigDecimal.ZERO) <= 0) return null;
-    BigDecimal lockedLevel = computeMarginLevel(ta);
-    if (lockedLevel == null || lockedLevel.compareTo(LIQUIDATION_LEVEL) >= 0) return null;
+    boolean inDebt = ta.getBorrowedBalance() != null && ta.getBorrowedBalance().signum() > 0;
+    if (inDebt) {
+      BigDecimal lockedLevel = computeMarginLevel(ta);
+      if (lockedLevel == null || lockedLevel.compareTo(LIQUIDATION_LEVEL) >= 0) return null;
+    } else if (!stopOutDue(ta)) {
+      return null;
+    }
 
     List<Position> positions = new ArrayList<>(positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(ta.getId()));
     positions.sort(Comparator.comparing(this::floatingPnl));
     for (Position snapshot : positions) {
-      BigDecimal level = computeMarginLevel(ta);
-      if (level != null && level.compareTo(MARGIN_CALL_LEVEL) >= 0) return null;
+      if (inDebt) {
+        BigDecimal level = computeMarginLevel(ta);
+        if (level != null && level.compareTo(MARGIN_CALL_LEVEL) >= 0) return null;
+      }
       if (snapshot.getId() == null) continue;
       List<BrokerOrder> waiting = orderRepo.findByClosesPositionIdAndStatusIn(
           snapshot.getId(), NettingService.OPEN_STATUSES);

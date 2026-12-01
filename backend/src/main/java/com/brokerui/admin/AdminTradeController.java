@@ -150,7 +150,7 @@ public class AdminTradeController {
   public record AccountDto(Long id, Long userId, String accountType, String currency, int leverage, String status,
       BigDecimal balance, BigDecimal equity, BigDecimal freeMargin,
       BigDecimal borrowedBalance, BigDecimal marginLevelPct, BigDecimal interestAccruedTotal,
-      BigDecimal commissionPaidTotal, boolean simulated) {}
+      BigDecimal commissionPaidTotal, boolean simulated, boolean debtLocked) {}
 
   /**
    * Retrieves all trading accounts in the system.
@@ -170,7 +170,7 @@ public class AdminTradeController {
         return new AccountDto(a.getId(), a.getUser().getId(), a.getAccountType(), a.getCurrency(), a.getLeverage(),
             a.getStatus(), a.getBalance(), equity, free,
             a.getBorrowedBalance(), level == null ? null : level.multiply(BigDecimal.valueOf(100)),
-            a.getInterestAccruedTotal(), a.getCommissionPaidTotal(), a.isSimulated());
+            a.getInterestAccruedTotal(), a.getCommissionPaidTotal(), a.isSimulated(), a.isDebtLocked());
       })
       .collect(Collectors.toList());
   }

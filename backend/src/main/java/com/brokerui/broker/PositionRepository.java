@@ -19,6 +19,9 @@ public interface PositionRepository extends JpaRepository<Position, Long> {
    */
   List<Position> findByTradingAccountIdOrderByOpenedAtDescIdDesc(Long tradingAccountId);
 
+  @Query("SELECT DISTINCT p.tradingAccount.id FROM Position p")
+  List<Long> findAccountIdsWithPositions();
+
   Optional<Position> findByTradingAccountIdAndSymbolCodeAndSide(
       Long tradingAccountId, String symbolCode, String side);
 

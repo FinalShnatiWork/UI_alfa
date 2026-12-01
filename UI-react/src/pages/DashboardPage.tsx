@@ -6,7 +6,7 @@ import { DashboardHeader } from '@/components/DashboardHeader';
 import { SkeletonCard, SkeletonRow } from '@/components/Skeleton';
 import { AccountValueChart } from '@/components/AccountValueChart';
 import { useBrokerOverview, usePositions, useNotifications, useLivePrices, useTradeHistory } from '@/hooks/useApi';
-import { annualPercentFromDaily, livePriceFor, positionPnl } from '@/lib/tradeUtils';
+import { annualPercentFromDaily, LIQUIDATION_LEVEL_PCT, livePriceFor, positionPnl } from '@/lib/tradeUtils';
 import { fmtLots, fmtMoney, fmtPrice as fmtQuote, fmtSignedMoney } from '@/lib/format';
 
 /** Price quote with fixed decimals per magnitude band, so live ticks don't change the string length. */
@@ -70,7 +70,8 @@ export function DashboardPage() {
     return sum + Number(order.realizedPnl);
   }, 0);
 
-  const liveEquity = rawBalance + livePnl;
+  // Margin left the balance when each trade opened; it is still the client's money, as in MT5.
+  const liveEquity = rawBalance + rawMarginUsed + livePnl;
   const pendingOut = overview ? Number(overview.pendingWithdrawal ?? 0) : 0;
   const backendFreeMargin = Number(overview?.freeMargin ?? (rawBalance - pendingOut));
   const liveFreeMargin = backendFreeMargin;
@@ -94,7 +95,7 @@ export function DashboardPage() {
   const dailyInterestStr = t('common.pctPerYear', { pct: annualPercentFromDaily(dailyInterestRate) });
 
   const isMarginCall = marginLevelPct != null && marginLevelPct < 110;
-  const isLiquidationRisk = marginLevelPct != null && marginLevelPct < 100;
+  const isLiquidationRisk = marginLevelPct != null && marginLevelPct < LIQUIDATION_LEVEL_PCT;
 
   return (
     <>
@@ -279,7 +280,7 @@ export function DashboardPage() {
                   {marginLevelPct != null ? `${marginLevelPct.toFixed(1)}%` : `— ${t('dashboard.noDebt')}`}
                 </div>
                 <div className="mini-label mt4 dashboard-small-label" >
-                  {t('dashboard.liquidationNote')}
+                  {t('dashboard.liquidationNote', { pct: `${LIQUIDATION_LEVEL_PCT}%` })}
                 </div>
               </div>
             </div>

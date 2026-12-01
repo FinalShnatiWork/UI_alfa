@@ -154,7 +154,7 @@ public class CreditTreasury {
     // The price we quote clients is the published first tier, plus our markup.
     // One account's large debt must not make everyone else's rate jump to another tier.
     BigDecimal headline = CreditMath.marginalAnnual(BigDecimal.ZERO, tiers, benchmark);
-    BigDecimal markup = CreditMath.nz(policy.getMarkup());
+    BigDecimal markup = effectiveMarkup(policy, headline);
     BigDecimal clientAnnual = headline == null ? null : headline.add(markup);
     BigDecimal lendable = CreditMath.lendable(books.idle, policy.getIdleLendShare());
     BigDecimal headroom = lendable.subtract(books.poolDrawn);
@@ -196,7 +196,7 @@ public class CreditTreasury {
     FundingPolicy policy = policy();
     BigDecimal headline = CreditMath.marginalAnnual(BigDecimal.ZERO, tiers(), benchmarkRatio());
     if (headline == null) return null;
-    return CreditMath.dailySlice(headline.add(CreditMath.nz(policy.getMarkup())), policy.getClientDayCount());
+    return CreditMath.dailySlice(headline.add(effectiveMarkup(policy, headline)), policy.getClientDayCount());
   }
 
   /**
@@ -214,7 +214,8 @@ public class CreditTreasury {
     FundingPolicy policy = policy();
     BigDecimal room = CreditMath.headroom(
         books.idle.add(borrowerFree), borrowerFree, policy.getIdleLendShare(), books.poolDrawn);
-    boolean quote = benchmarkRatio() != null;
+    FundingRateObservation quoteRow = latestQuote();
+    boolean quote = quoteRow != null && !stale(quoteRow, policy);
     CreditMath.Split split = CreditMath.allocate(shortfall, room, borrower != null && borrower.isSimulated(), quote, voluntary);
     if (split.rejected() || borrower == null) return split;
     borrower.setFundedFromPool(CreditMath.nz(borrower.getFundedFromPool()).add(split.pool()));
@@ -242,7 +243,7 @@ public class CreditTreasury {
   public void updatePolicy(BigDecimal markup, BigDecimal idleShare) {
     FundingPolicy policy = lockPolicy();
     if (markup != null) {
-      if (markup.signum() < 0 || markup.compareTo(new BigDecimal("0.25")) > 0) {
+      if (markup.compareTo(CreditMath.minimumMarkup(null)) < 0 || markup.compareTo(new BigDecimal("0.25")) > 0) {
         throw new IllegalArgumentException("markup_out_of_range");
       }
       policy.setMarkup(markup.setScale(8, RoundingMode.HALF_UP));
@@ -367,6 +368,10 @@ public class CreditTreasury {
   private BigDecimal benchmarkRatio() {
     FundingRateObservation quote = latestQuote();
     return quote == null ? null : quote.getBenchmark();
+  }
+
+  private static BigDecimal effectiveMarkup(FundingPolicy policy, BigDecimal firstTierAnnual) {
+    return CreditMath.nz(policy.getMarkup()).max(CreditMath.minimumMarkup(firstTierAnnual));
   }
 
   private static boolean stale(FundingRateObservation quote, FundingPolicy policy) {

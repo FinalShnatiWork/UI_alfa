@@ -129,6 +129,18 @@ public final class CreditMath {
     return weighted.divide(book, 8, RoundingMode.HALF_UP);
   }
 
+  /**
+   * Smallest markup that still covers a 360-day outside year against a 365-day client year,
+   * and never below half a point. A stored zero would lend the external slice at a loss.
+   */
+  public static BigDecimal minimumMarkup(BigDecimal firstTierAnnual) {
+    BigDecimal floor = new BigDecimal("0.005");
+    if (firstTierAnnual == null || firstTierAnnual.signum() <= 0) return floor;
+    BigDecimal gap = firstTierAnnual.multiply(new BigDecimal("5"))
+        .divide(new BigDecimal("360"), 8, RoundingMode.HALF_UP);
+    return gap.max(floor);
+  }
+
   public static BigDecimal dailySlice(BigDecimal annual, int dayCount) {
     if (annual == null) return null;
     int days = dayCount > 0 ? dayCount : 365;

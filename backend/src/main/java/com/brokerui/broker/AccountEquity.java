@@ -29,16 +29,12 @@ public final class AccountEquity {
   }
 
   /**
-   * Cash balance + floating P/L. Margin was already taken out of the balance when each position
-   * opened (prepaid-margin model), so it is not added back. This is the equity clients see.
+   * The equity clients see: cash + margin locked in positions + floating P/L, as in MT5.
+   * Margin was taken out of the balance when each position opened, so it is added back here;
+   * without it, equity went below zero while the stop-out still saw the client's money.
    */
   public static BigDecimal equity(TradingAccount ta, List<Position> positions, MarketPriceService prices) {
-    BigDecimal total = ta.getBalance() == null ? BigDecimal.ZERO : ta.getBalance();
-    if (positions == null) return total;
-    for (Position p : positions) {
-      total = total.add(floatingPnl(p, prices));
-    }
-    return total;
+    return collateral(ta, positions, prices, true);
   }
 
   /** Cash still free to use: balance minus withdrawals an admin has not paid or refused yet. */
@@ -50,15 +46,30 @@ public final class AccountEquity {
 
   /**
    * What the account would be worth if every position closed now: balance + the margin each
-   * position would release + its floating P/L. The basis for the margin level against debt;
-   * plain {@link #equity} would understate collateral by the whole locked margin.
+   * position would release + its floating P/L. The basis for the margin level against debt.
    */
   public static BigDecimal collateral(TradingAccount ta, List<Position> positions, MarketPriceService prices) {
+    return collateral(ta, positions, prices, true);
+  }
+
+  /**
+   * Same as {@link #collateral}, except an open profit is left out. An open loss still counts.
+   * Used only when deciding a new loan: a gain that is not cash yet must not unlock more debt.
+   * Warnings and liquidation keep the full collateral, profit included.
+   */
+  public static BigDecimal collateralForNewLoan(TradingAccount ta, List<Position> positions, MarketPriceService prices) {
+    return collateral(ta, positions, prices, false);
+  }
+
+  private static BigDecimal collateral(TradingAccount ta, List<Position> positions, MarketPriceService prices,
+      boolean countOpenProfit) {
     BigDecimal leverage = BigDecimal.valueOf(ta.getLeverage() > 0 ? ta.getLeverage() : 100);
-    BigDecimal total = ta.getBalance();
+    BigDecimal total = ta.getBalance() == null ? BigDecimal.ZERO : ta.getBalance();
+    if (positions == null) return total;
     for (Position p : positions) {
-      BigDecimal marginLocked = lockedMargin(p, leverage, prices);
-      total = total.add(marginLocked).add(floatingPnl(p, prices));
+      BigDecimal pnl = floatingPnl(p, prices);
+      if (!countOpenProfit && pnl.signum() > 0) pnl = BigDecimal.ZERO;
+      total = total.add(lockedMargin(p, leverage, prices)).add(pnl);
     }
     return total;
   }

@@ -159,7 +159,7 @@ export function AdminPage() {
             <div className="card admin-card">Backend is not running on port 8080. Start it, then refresh.</div>
           ) : null}
           {tab === 'overview' ? (
-            <Overview users={users} accounts={accounts} trades={trades} txs={txs} loans={loans} audit={audit} netting={netting} mt5={mt5} onRefresh={load} />
+            <Overview users={users} accounts={accounts} trades={trades} txs={txs} loans={loans} audit={audit} netting={netting} treasury={treasury} mt5={mt5} onRefresh={load} />
           ) : null}
           {tab === 'users' ? <UsersTab users={users} accounts={accounts} onChanged={load} /> : null}
           {tab === 'trades' ? <TradesTab trades={trades} usersById={usersById} /> : null}
@@ -175,7 +175,7 @@ export function AdminPage() {
 }
 
 function Overview({
-  users, accounts, trades, txs, loans, audit, netting, mt5, onRefresh,
+  users, accounts, trades, txs, loans, audit, netting, treasury, mt5, onRefresh,
 }: {
   users: AdminUser[];
   accounts: AdminAccount[];
@@ -184,6 +184,7 @@ function Overview({
   loans: AdminLoan[];
   audit: AdminAudit[];
   netting: NettingSummary | null;
+  treasury: TreasuryView | null;
   mt5: { connected?: boolean; path?: string; bridgeReachable?: boolean } | null;
   onRefresh: () => void;
 }) {
@@ -198,8 +199,10 @@ function Overview({
   const simPnl = num(netting?.simulatedRealizedPnl) + num(netting?.simulatedUnrealizedPnl);
   const tradeCash = num(netting?.brokerCashResult);
   const credit = creditInterest(loans);
-  const cash = tradeCash + credit.collected;
-  const fromClients = num(netting?.scheduleCommission);
+  const outsideCost = num(treasury?.interestExpense);
+  const cash = tradeCash + credit.collected - outsideCost - credit.writtenOff;
+  const fromClients = num(netting?.commissionCollectedRealClients);
+  const lockedDebt = accounts.filter((a) => a.debtLocked).reduce((s, a) => s + num(a.borrowedBalance), 0);
   const toExchange = num(netting?.allTimeExternalFeesPaid);
   const legacyFees = num(netting?.legacyExternalFees);
   const nettingFees = num(netting?.externalFeesPaid);
@@ -218,7 +221,7 @@ function Overview({
             <p className="admin-pl-hero-hint">Crypto is 0.15% minus 0.10%. Forex and metals are $3.75 per lot minus $3.50.</p>
           </div>
           <div className="admin-pl-ledger">
-            <PlRow label="From clients" hint="Current tariff on the stored sizes. The other tabs show what was actually charged." value={money(fromClients)} tone="in" />
+            <PlRow label="From clients" hint="Commission actually charged, after the 20%-of-profit cap" value={money(fromClients)} tone="in" />
             <PlRow label="To the exchange" hint="0.10% on crypto, $3.50 per lot otherwise" value={'−' + money(toExchange)} tone="out" />
             <div className="admin-pl-indent">
               <PlRow compact label={`Old trades · ${legacyFills} fills`} value={money(legacyFees)} />
@@ -228,6 +231,13 @@ function Overview({
             {credit.stillOwed > 0 ? (
               <div className="admin-pl-indent">
                 <PlRow compact label="Still inside open debts" value={money(credit.stillOwed)} />
+              </div>
+            ) : null}
+            <PlRow label="Outside lender" hint="Interest the house owes on what it borrowed outside" value={'−' + money(outsideCost)} tone="out" />
+            <PlRow label="Debts written off" hint="Money lent that never came back" value={'−' + money(credit.writtenOff)} tone="out" />
+            {lockedDebt > 0 ? (
+              <div className="admin-pl-indent">
+                <PlRow compact label="Locked accounts still owe (not counted yet)" value={money(lockedDebt)} />
               </div>
             ) : null}
             <div className="admin-pl-rule" />
@@ -284,8 +294,12 @@ function Overview({
   );
 }
 
-/** Interest becomes profit only when that debt episode is repaid to zero. A write-off is not profit. */
-function creditInterest(loans: AdminLoan[]): { collected: number; stillOwed: number } {
+/**
+ * Interest becomes profit only when that debt episode is repaid to zero. A write-off is not profit,
+ * and the lent money it drops (without the interest that was never collected) is a loss.
+ * ADMIN_RESET clears a test account and counts as neither.
+ */
+function creditInterest(loans: AdminLoan[]): { collected: number; stillOwed: number; writtenOff: number } {
   const byAccount = new Map<number, AdminLoan[]>();
   for (const entry of loans) {
     const id = entry.accountId ?? 0;
@@ -295,21 +309,25 @@ function creditInterest(loans: AdminLoan[]): { collected: number; stillOwed: num
   }
   let collected = 0;
   let stillOwed = 0;
+  let writtenOff = 0;
   for (const entries of byAccount.values()) {
     const ordered = [...entries].sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
     let unpaid = 0;
     for (const entry of ordered) {
       const amount = num(entry.amount);
       if (entry.entryType === 'INTEREST') unpaid += amount;
-      else if (entry.entryType === 'LIQUIDATION' && amount > 0) unpaid = 0;
-      else if (entry.entryType === 'REPAY' && num(entry.borrowedAfter) === 0) {
+      else if (entry.entryType === 'ADMIN_RESET') unpaid = 0;
+      else if (entry.entryType === 'LIQUIDATION' && amount > 0) {
+        writtenOff += Math.max(0, amount - unpaid);
+        unpaid = 0;
+      } else if (entry.entryType === 'REPAY' && num(entry.borrowedAfter) === 0) {
         collected += unpaid;
         unpaid = 0;
       }
     }
     stillOwed += unpaid;
   }
-  return { collected, stillOwed };
+  return { collected, stillOwed, writtenOff };
 }
 
 function PlRow({
@@ -810,7 +828,7 @@ function CreditTab({ accounts, loans, usersById, treasury, onChanged }: {
         <Kpi label="At risk (&lt;110%)" value={String(inDebt.filter((a) => a.marginLevelPct != null && num(a.marginLevelPct) < 110).length)} />
       </div>
       <div className="card admin-card">
-        <p className="text-muted">$10,000 limit · rate is the dollar quote plus the markup · 110% call · 100% liquidation. A debt left after liquidation stays, and the account locks.</p>
+        <p className="text-muted">$10,000 limit · a new loan needs about 30% of the margin in the client’s own money (coverage stays at least 140%). An open profit does not count toward that. · rate is the dollar quote plus the markup · 110% call · 105% liquidation. A debt left after liquidation stays, and the account locks.</p>
         <div className="admin-actions">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void adminPost('/margin-loans/run-interest').then(onChanged)}>Run daily interest</button>
           <button type="button" className="btn btn-danger btn-sm" onClick={() => void adminPost('/margin-loans/run-liquidation-check').then(onChanged)}>Run liquidation check</button>
@@ -825,6 +843,7 @@ function CreditTab({ accounts, loans, usersById, treasury, onChanged }: {
             <option value="REPAY">Repay</option>
             <option value="INTEREST">Interest</option>
             <option value="LIQUIDATION">Liquidation</option>
+            <option value="ADMIN_RESET">Test reset</option>
           </select>
         </div>
         <AdminDataTable

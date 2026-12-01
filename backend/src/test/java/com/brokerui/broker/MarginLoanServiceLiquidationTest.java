@@ -97,7 +97,7 @@ class MarginLoanServiceLiquidationTest {
     }
     BigDecimal loss = amount.abs();
     if (startBal.compareTo(loss) >= 0) return startDebt;
-    return startDebt.add(loss.subtract(startBal));
+    return startDebt.add(loss.subtract(startBal)).min(new BigDecimal("10000"));
   }
 
   private static TradingAccount account(BigDecimal balance, BigDecimal debt, int leverage) {
@@ -107,6 +107,54 @@ class MarginLoanServiceLiquidationTest {
     ta.setBalance(balance);
     ta.setBorrowedBalance(debt);
     return ta;
+  }
+
+  @Test
+  void aLossPastTheCreditLimitDoesNotDrawOtherClientsCash() {
+    TradingAccount ta = account(new BigDecimal("100"), new BigDecimal("9900"), 100);
+    ta.setFundedFromPool(BigDecimal.ZERO);
+    ta.setFundedFromExternal(new BigDecimal("9900"));
+    setUp(ta, List.of());
+
+    service.repaySettlementOrBorrow(ta, new BigDecimal("-500"));
+
+    assertEquals(0, ta.getBorrowedBalance().compareTo(new BigDecimal("10300")));
+    assertEquals(0, ta.getFundedFromPool().signum());
+    assertEquals(0, ta.getFundedFromExternal().compareTo(new BigDecimal("10200")));
+  }
+
+  @Test
+  void stopOutStartsWhenOwnMoneyIsDownToAFifthOfTheMarginPlusTheClosingFee() {
+    assertTrue(MarginLoanService.ownMoneyIsGone(new BigDecimal("20"), new BigDecimal("100"), BigDecimal.ZERO));
+    assertFalse(MarginLoanService.ownMoneyIsGone(new BigDecimal("21"), new BigDecimal("100"), BigDecimal.ZERO));
+    assertTrue(MarginLoanService.ownMoneyIsGone(new BigDecimal("34"), new BigDecimal("100"), new BigDecimal("15")));
+    assertFalse(MarginLoanService.ownMoneyIsGone(new BigDecimal("36"), new BigDecimal("100"), new BigDecimal("15")));
+    assertTrue(MarginLoanService.ownMoneyIsGone(new BigDecimal("-1"), BigDecimal.ZERO, BigDecimal.ZERO));
+  }
+
+  @Test
+  void anAccountWithoutDebtIsStoppedOutWhenItsOwnMoneyIsGone() {
+    Position pos = position("BTCUSD", "LONG", BigDecimal.ONE, new BigDecimal("100"));
+    TradingAccount ta = account(new BigDecimal("5"), BigDecimal.ZERO, 100);
+    setUp(ta, List.of(pos));
+    livePrices.put("BTCUSD", 94.0);
+
+    service.liquidateAccount(1L);
+
+    assertTrue(livePositions.isEmpty(), "own money is gone, so the trade must be closed");
+  }
+
+  @Test
+  void anAccountWithoutDebtKeepsItsTradeWhileItsOwnMoneyLasts() {
+    Position pos = position("BTCUSD", "LONG", BigDecimal.ONE, new BigDecimal("100"));
+    TradingAccount ta = account(new BigDecimal("5"), BigDecimal.ZERO, 100);
+    setUp(ta, List.of(pos));
+    livePrices.put("BTCUSD", 97.0);
+
+    service.liquidateAccount(1L);
+
+    assertEquals(1, livePositions.size(), "about $3 of own money is left, the trade stays open");
+    assertEquals(0, ta.getBorrowedBalance().signum());
   }
 
   @Test

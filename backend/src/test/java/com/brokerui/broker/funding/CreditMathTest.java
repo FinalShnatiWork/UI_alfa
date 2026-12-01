@@ -92,6 +92,16 @@ class CreditMathTest {
   }
 
   @Test
+  void aHigherOutsidePriceRaisesTheClientPriceByTheSameAmount() {
+    BigDecimal low = CreditMath.marginalAnnual(BigDecimal.ZERO, TIERS, new BigDecimal("0.0388"))
+        .add(new BigDecimal("0.015"));
+    BigDecimal high = CreditMath.marginalAnnual(BigDecimal.ZERO, TIERS, new BigDecimal("0.0500"))
+        .add(new BigDecimal("0.015"));
+    assertEquals(0, low.compareTo(new BigDecimal("0.0688")));
+    assertEquals(0, high.compareTo(new BigDecimal("0.0800")));
+  }
+
+  @Test
   void emptyBookUsesTheFirstTier() {
     BigDecimal rate = CreditMath.marginalAnnual(BigDecimal.ZERO, TIERS, BENCHMARK);
     assertEquals(0, rate.compareTo(new BigDecimal("0.0538")));
@@ -119,6 +129,15 @@ class CreditMathTest {
     BigDecimal daily = CreditMath.dailySlice(annual, 365);
     assertEquals(0, annual.compareTo(new BigDecimal("0.0688")));
     assertEquals(0, daily.compareTo(new BigDecimal("0.00018849")));
+  }
+
+  @Test
+  void aZeroMarkupWouldLoseTheDayCountGapSoTheFloorIsHalfAPoint() {
+    BigDecimal floor = CreditMath.minimumMarkup(new BigDecimal("0.0538"));
+    assertEquals(0, floor.compareTo(new BigDecimal("0.005")));
+    BigDecimal clientPerDay = new BigDecimal("0.0538").add(floor).divide(new BigDecimal("365"), 8, java.math.RoundingMode.HALF_UP);
+    BigDecimal outsidePerDay = new BigDecimal("0.0538").divide(new BigDecimal("360"), 8, java.math.RoundingMode.HALF_UP);
+    assertTrue(clientPerDay.compareTo(outsidePerDay) > 0);
   }
 
   @Test

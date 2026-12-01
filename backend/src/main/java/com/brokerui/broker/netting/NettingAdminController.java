@@ -125,11 +125,10 @@ public class NettingAdminController {
     out.put("legacyExternalFees", schedule.legacyExternal);
     out.put("allTimeExternalFeesPaid", schedule.exchange);
     out.put("internalFeesAvoided", schedule.internalAvoided);
-    out.put("brokerCashResult", schedule.commission.subtract(schedule.exchange));
+    out.put("brokerCashResult", allRealCommission.subtract(schedule.exchange));
     out.put("brokerCashResultFormula",
-        "crypto " + TradingFees.CLIENT_RATE.movePointRight(2).stripTrailingZeros().toPlainString()
-            + "% / forex $" + TradingFees.CLIENT_PER_LOT.toPlainString()
-            + " per lot, minus venue cost on what went outside (legacy counts as fully external)");
+        "commission actually charged to real clients, minus venue cost on what went outside"
+            + " (legacy counts as fully external)");
     out.put("simulatedRealizedPnl", dec(sim[1]));
     out.put("simulatedUnrealizedPnl", dec(simUnrealized));
 

@@ -483,6 +483,8 @@ public class BrokerApiController {
       BigDecimal reserved = marginPart.add(TradingFees.calculateCommission(symbolCode, qty, targetPrice));
       ResponseEntity<?> held = withdrawalHold(ta, pendingOut, reserved);
       if (held != null) return done(held);
+      ResponseEntity<?> thin = refuseThinLoan(ta, marginPart, reserved);
+      if (thin != null) return done(thin);
       if (!marginLoanService.tryCoverShortfall(ta, reserved, u, request)) {
         return done(ResponseEntity.badRequest().body(Map.of("ok", false, "error", "credit_limit_exceeded",
             "required", reserved, "available", ta.getBalance(), "creditLimit", ta.getCreditLimit())));
@@ -535,10 +537,16 @@ public class BrokerApiController {
     ResponseEntity<?> held = withdrawalHold(ta, pendingOut, required);
     if (held != null) return done(held);
 
-    if (ta.getBalance().compareTo(required) < 0 && !Boolean.TRUE.equals(body.acceptLoan())) {
+    if (ta.getBalance().compareTo(required) < 0) {
       BigDecimal shortfall = required.subtract(ta.getBalance());
       BigDecimal currentDebt = ta.getBorrowedBalance() == null ? BigDecimal.ZERO : ta.getBorrowedBalance();
-      if (currentDebt.add(shortfall).compareTo(ta.getCreditLimit()) <= 0) {
+      if (currentDebt.add(shortfall).compareTo(ta.getCreditLimit()) > 0) {
+        return done(ResponseEntity.badRequest().body(Map.of("ok", false, "error", "credit_limit_exceeded",
+            "required", required, "available", ta.getBalance(), "creditLimit", ta.getCreditLimit())));
+      }
+      ResponseEntity<?> thin = refuseThinLoan(ta, margin, required);
+      if (thin != null) return done(thin);
+      if (!Boolean.TRUE.equals(body.acceptLoan())) {
         return done(ResponseEntity.badRequest().body(Map.of(
             "ok", false,
             "error", "credit_offer_available",
@@ -647,6 +655,12 @@ public class BrokerApiController {
   }
 
   /** No live quote: nothing is traded until the feed answers again. */
+  /** A loan that would open below 140% coverage is refused before any cash moves. */
+  private ResponseEntity<?> refuseThinLoan(TradingAccount ta, BigDecimal margin, BigDecimal required) {
+    if (!marginLoanService.loanIsTooThin(ta, margin, required)) return null;
+    return ResponseEntity.badRequest().body(Map.of("ok", false, "error", "credit_too_thin"));
+  }
+
   private static ResponseEntity<Map<String, Object>> priceUnavailable() {
     return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
         .body(Map.of("ok", false, "error", "price_unavailable"));

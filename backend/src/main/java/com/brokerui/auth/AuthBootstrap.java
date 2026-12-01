@@ -111,7 +111,9 @@ public class AuthBootstrap implements ApplicationRunner {
       return repo.save(u);
     });
 
+    boolean[] fresh = {false};
     TradingAccount acc = accountRepo.findFirstByUserIdOrderByIdAsc(user.getId()).orElseGet(() -> {
+      fresh[0] = true;
       TradingAccount a = new TradingAccount();
       a.setUser(user);
       a.setAccountType("DEMO");
@@ -124,7 +126,7 @@ public class AuthBootstrap implements ApplicationRunner {
       return accountRepo.save(a);
     });
 
-    if (positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(acc.getId()).isEmpty()) {
+    if (fresh[0]) {
       createPosition(acc, "XAUUSD", "LONG", new BigDecimal("0.1000"), new BigDecimal("2400.00"));
       createPosition(acc, "XAUUSD", "LONG", new BigDecimal("0.2000"), new BigDecimal("2415.00"));
       createPosition(acc, "BTCUSD", "LONG", new BigDecimal("0.0500"), new BigDecimal("65000.00"));
@@ -141,20 +143,22 @@ public class AuthBootstrap implements ApplicationRunner {
       return repo.save(u);
     });
 
+    boolean[] fresh = {false};
     TradingAccount acc = accountRepo.findFirstByUserIdOrderByIdAsc(user.getId()).orElseGet(() -> {
+      fresh[0] = true;
       TradingAccount a = new TradingAccount();
       a.setUser(user);
       a.setAccountType("DEMO");
       a.setCurrency("USD");
       a.setBalance(new BigDecimal("15000.00"));
       a.setCreditLimit(new BigDecimal("25000.00"));
-      a.setDailyInterestRate(new BigDecimal("0.003")); // 0.3%/day VIP rate
+      a.setDailyInterestRate(MarginLoanService.DAILY_INTEREST_RATE);
       a.setLeverage(100);
       a.setStatus("ACTIVE");
       return accountRepo.save(a);
     });
 
-    if (positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(acc.getId()).isEmpty()) {
+    if (fresh[0]) {
       createPosition(acc, "BTCUSD", "LONG", new BigDecimal("0.5000"), new BigDecimal("65500.00"));
     }
   }
@@ -169,7 +173,9 @@ public class AuthBootstrap implements ApplicationRunner {
       return repo.save(u);
     });
 
+    boolean[] fresh = {false};
     TradingAccount acc = accountRepo.findFirstByUserIdOrderByIdAsc(user.getId()).orElseGet(() -> {
+      fresh[0] = true;
       TradingAccount a = new TradingAccount();
       a.setUser(user);
       a.setAccountType("DEMO");
@@ -188,7 +194,8 @@ public class AuthBootstrap implements ApplicationRunner {
     seedDebtLedger(acc, new BigDecimal("1500.00"), new BigDecimal("17.50"), new BigDecimal("2500.00"),
         "Standard margin credit line utilization");
 
-    if (positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(acc.getId()).isEmpty()) {
+    // Only with a new account: on a later start the position would appear without its margin paid.
+    if (fresh[0]) {
       createPosition(acc, "BTCUSD", "LONG", new BigDecimal("0.0500"), new BigDecimal("65700.00"));
     }
   }
@@ -232,7 +239,9 @@ public class AuthBootstrap implements ApplicationRunner {
       return repo.save(u);
     });
 
+    boolean[] fresh = {false};
     TradingAccount acc = accountRepo.findFirstByUserIdOrderByIdAsc(user.getId()).orElseGet(() -> {
+      fresh[0] = true;
       TradingAccount a = new TradingAccount();
       a.setUser(user);
       a.setAccountType("DEMO");
@@ -242,7 +251,7 @@ public class AuthBootstrap implements ApplicationRunner {
       a.setInterestAccruedTotal(new BigDecimal("45.00"));
       a.setLastInterestAt(Instant.now());
       a.setCreditLimit(new BigDecimal("10000.00"));
-      a.setDailyInterestRate(new BigDecimal("0.007")); // 0.7%/day high risk rate
+      a.setDailyInterestRate(MarginLoanService.DAILY_INTEREST_RATE);
       a.setLeverage(100);
       a.setStatus("ACTIVE");
       return accountRepo.save(a);
@@ -251,7 +260,7 @@ public class AuthBootstrap implements ApplicationRunner {
     seedDebtLedger(acc, new BigDecimal("3400.00"), new BigDecimal("45.00"), new BigDecimal("280.00"),
         "High-risk margin credit line utilization");
 
-    if (positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(acc.getId()).isEmpty()) {
+    if (fresh[0]) {
       createPosition(acc, "BTCUSD", "LONG", new BigDecimal("0.0500"), new BigDecimal("65700.00"));
     }
   }

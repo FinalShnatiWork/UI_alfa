@@ -35,6 +35,7 @@ export interface AdminAccount {
   interestAccruedTotal?: number | string;
   commissionPaidTotal?: number | string;
   simulated?: boolean;
+  debtLocked?: boolean;
 }
 
 export interface AdminTx {
