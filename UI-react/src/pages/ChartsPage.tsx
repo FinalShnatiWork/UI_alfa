@@ -723,12 +723,29 @@ export function ChartsPage() {
     debounceRef.current = setTimeout(() => { void loadChart(cat, sym, iv); }, 250);
   }
 
-  // Initial load + reload when the chart is ready or the symbol/interval changes
+  function forgetShownPrice() {
+    stopLive();
+    liveGenRef.current += 1;
+    setLivePrice(t('common.loading'));
+    setBidAsk('—');
+    setLiveChange('—');
+    setLiveChangePct(0);
+    setChartLivePrices({});
+  }
+
+  // Drop the previous instrument's price immediately. The reload is debounced, and without
+  // this the ticket keeps showing the last number until the new quote arrives.
   useEffect(() => {
+    stopLive();
+    liveGenRef.current += 1;
+    setLivePrice(t('common.loading'));
+    setBidAsk('—');
+    setLiveChange('—');
+    setLiveChangePct(0);
     if (!isChartReady || !seriesRef.current) return;
     debouncedLoad(category, symbol, interval);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isChartReady, category, symbol, interval]);
+  }, [isChartReady, category, symbol, interval, t]);
 
   // chartLivePrices is updated inside tickPrice (every 500ms) for the active chart symbol.
   // All other position symbols get live prices through queryLivePrices (useLivePrices hook),
@@ -754,6 +771,10 @@ export function ChartsPage() {
       toast.show(t('trading.errEntryPriceRequired'), { variant: 'warning' }); return;
     }
     const mid = livePrices[symbol.toUpperCase()] ?? Number(livePrice);
+    if (orderType === 'MARKET' && !(mid > 0)) {
+      toast.show(t('trading.errPriceUnavailable'), { variant: 'warning' });
+      return;
+    }
     const price = orderType === 'MARKET'
       ? executablePrice(symbol, mid, side)
       : Number(entryPrice);
@@ -1307,7 +1328,9 @@ export function ChartsPage() {
               className={`btn ${category === cat ? 'btn-primary' : 'btn-outline-dark'}`}
               onClick={() => {
                 const newSym = CATEGORY_CONFIG[cat].instruments[0].id;
-                setCategory(cat); setSymbol(newSym);
+                forgetShownPrice();
+                setCategory(cat);
+                setSymbol(newSym);
               }}
             >
               {t(`charts.cat${cat.charAt(0).toUpperCase() + cat.slice(1)}`)}
@@ -1322,7 +1345,7 @@ export function ChartsPage() {
               key={instr.id}
               type="button"
               className={`btn ${symbol === instr.id ? 'btn-primary' : 'btn-outline-dark'}`}
-              onClick={() => setSymbol(instr.id)}
+              onClick={() => { forgetShownPrice(); setSymbol(instr.id); }}
             >
               {instr.title}
             </button>

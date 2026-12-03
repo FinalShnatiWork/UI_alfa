@@ -2142,7 +2142,11 @@ html[data-theme="light"] .mobile-bottom-nav-item.active {
     display: block !important;
   }
   .app-shell:has(.mobile-bottom-nav) {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+  /* Keep a tapped control above the fixed bar instead of underneath it. */
+  .app-shell :is(button, a, input, select, textarea) {
+    scroll-margin-bottom: calc(96px + env(safe-area-inset-bottom));
   }
   /* Toasts sit above the bottom bar instead of covering it */
   body:has(.mobile-bottom-nav) .toast-container {
