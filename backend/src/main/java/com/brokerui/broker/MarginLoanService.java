@@ -557,10 +557,6 @@ public class MarginLoanService {
     List<Position> positions = new ArrayList<>(positionRepo.findByTradingAccountIdOrderByUpdatedAtDesc(ta.getId()));
     positions.sort(Comparator.comparing(this::floatingPnl));
     for (Position snapshot : positions) {
-      if (inDebt) {
-        BigDecimal level = computeMarginLevel(ta);
-        if (level != null && level.compareTo(MARGIN_CALL_LEVEL) >= 0) return null;
-      }
       if (snapshot.getId() == null) continue;
       List<BrokerOrder> waiting = orderRepo.findByClosesPositionIdAndStatusIn(
           snapshot.getId(), NettingService.OPEN_STATUSES);

@@ -35,7 +35,7 @@ In real-world trading, a broker often extends a credit facility to clients so th
 - Every trading account starts with a **$100,000 demo balance** and a **$10,000 credit limit**
 - The credit limit acts like an overdraft: if your balance reaches $0 but you have credit available, the system borrows from the credit line on your behalf
 - You do NOT need to apply for credit — it is **automatic and pre-approved** by the system
-- The broker charges **0.5% per day** on any outstanding debt
+- The broker charges the published dollar rate plus a house markup (about 6.88% a year) on any outstanding debt
 - If the debt grows too large relative to your equity, the system issues a **margin call** (warning), then eventually **force-closes** your positions (liquidation) to recover the loan
 
 **Why is this important for the project?**
@@ -52,14 +52,14 @@ Without this system, a client who used all their $100,000 would be unable to ope
 | Where is the audit trail? | DB table `margin_loan_ledger` / entity `MarginLoanLedger.java` |
 | Where is credit limit stored? | `trading_account.credit_limit` (default $10,000) |
 | Where is outstanding debt stored? | `trading_account.borrowed_balance` |
-| Where is interest rate stored? | `trading_account.daily_interest_rate` (default 0.5%/day) |
+| Where is interest rate stored? | `trading_account.daily_interest_rate` (the quoted daily rate) |
 | Does credit activate automatically? | YES — on first underfunded trade, no user action needed |
 | When is interest clock started? | First borrow — `lastInterestAt` set from NULL to NOW |
 | What triggers borrowing? | Opening a trade with insufficient cash balance |
 | What triggers repayment? | Closing a position, SL/TP trigger, cancelling a pending order |
 | What triggers interest? | Scheduler every 1 hour — charges if 24h have passed |
 | Margin call warning threshold? | Equity / Debt < 110% |
-| Force liquidation threshold? | Equity / Debt < 100%, checked every 10 seconds |
+| Force liquidation threshold? | Equity / Debt < 105%. Closing stops once the level is back to 105%. Checked every 10 seconds |
 | How many DB tables? | 2: `trading_account` (live), `margin_loan_ledger` (history) |
 | Ledger ever deleted/updated? | NEVER — insert-only |
 | Is ledger exposed via REST API? | NO — accessible only via admin panel / direct DB |
@@ -78,7 +78,7 @@ Without this system, a client who used all their $100,000 would be unable to ope
 | `balance` | DECIMAL(18,8) | 100000 | Current cash balance. Decreases when credit is used (can reach 0) |
 | `borrowed_balance` | DECIMAL(18,8) | 0 | **Current outstanding debt** to the broker's credit line |
 | `credit_limit` | DECIMAL(18,8) | 10000.00 | Maximum total borrowing allowed for this account |
-| `daily_interest_rate` | DECIMAL(18,8) | 0.005 | Daily interest rate (0.5% = 0.005) |
+| `daily_interest_rate` | DECIMAL(18,8) | 0.00016438 | Fallback daily rate, 6% / 365. A live quote replaces it (about 6.88% / 365). |
 | `last_interest_at` | TIMESTAMP | NULL | When interest was last charged. NULL means: never borrowed yet |
 | `interest_accrued_total` | DECIMAL(18,8) | 0 | Lifetime sum of all interest ever charged (for reporting/admin) |
 
@@ -143,7 +143,7 @@ ta.setFreeMargin(new BigDecimal("100000"));
 |---|---|---|
 | `creditLimit` | Java field default in `TradingAccount.java` line 66 | `$10,000` |
 | `borrowedBalance` | Java field default | `$0` |
-| `dailyInterestRate` | Java field default | `0.005` (0.5%/day) |
+| `dailyInterestRate` | Java field default | `0.00016438` (6% / 365). The charge uses the live quote instead. |
 | `lastInterestAt` | Java field default | `null` (clock not started) |
 | `interestAccruedTotal` | Java field default | `$0` |
 
@@ -168,7 +168,7 @@ How `MarginLoanService` connects to the rest of the system:
 | `OrderExecutionService.executeFilled()` | `tryCoverShortfall(ta, required, u, req)` | Pending order fills automatically — fund it |
 | `OrderExecutionService.closePositionDueToSlTp()` | `repaySettlementOrBorrow(ta, amount)` | SL or TP level hit — settle the position |
 | `MarginLoanService` (self, scheduler) | `accrueDueInterest()` | Every 1 hour — charge interest if 24h elapsed |
-| `MarginLoanService` (self, scheduler) | `liquidateAccount(accountId)` | Every 10 sec — force-close if margin < 100% |
+| `MarginLoanService` (self, scheduler) | `liquidateAccount(accountId)` | Every 10 sec — force-close if margin < 105%, stop once it is back to 105% |
 
 **Who MarginLoanService depends on:**
 
@@ -200,7 +200,7 @@ How `MarginLoanService` connects to the rest of the system:
 | `creditLimit` | `ta.getCreditLimit()` | Maximum borrowing allowed ($10,000) |
 | `marginLevelPct` | `marginLoanService.computeMarginLevel(ta) × 100` | Margin level as a percentage, or `null` if no debt |
 | `interestAccruedTotal` | `ta.getInterestAccruedTotal()` | Lifetime interest paid (informational) |
-| `dailyInterestRate` | `ta.getDailyInterestRate()` | Current rate (0.005 = 0.5%/day) |
+| `dailyInterestRate` | `ta.getDailyInterestRate()` | Quoted daily rate, about 0.00018849 (6.88% / 365) |
 
 ---
 
@@ -413,13 +413,13 @@ A scheduler firing at a fixed clock time (e.g., midnight) would double-fire or s
 **`chargeInterest(Long accountId)` `[private]`:**
 
 1. Lock account row (`findByIdForUpdate`)
-2. `rate = account.dailyInterestRate` (default `0.005` = 0.5%)
+2. `rate = quotedDailyRate` (dollar quote plus markup, about 6.88% / 365 = 0.00018849). The stored field is updated to that rate.
 3. `interest = borrowedBalance × rate`
 4. `borrowedBalance = borrowedBalance + interest` ← **debt grows, cash balance unchanged**
 5. `interestAccruedTotal += interest` (lifetime counter, statistics)
 6. `lastInterestAt = now`
 7. Save account
-8. Write ledger: `INTEREST — "Daily interest charge (0.5%/day)"`
+8. Write ledger: `INTEREST — "Daily interest charge (6.88%/year)"`
 
 > **Critical:** Interest is added to **debt**, NOT deducted from cash. The client's usable balance does not change when interest fires.
 
@@ -430,22 +430,22 @@ A scheduler firing at a fixed clock time (e.g., midnight) would double-fire or s
 ```
 Before:
   borrowedBalance   = $7,000
-  dailyInterestRate = 0.005 (0.5%)
+  dailyInterestRate = 0.00018849 (6.88% / 365)
   lastInterestAt    = 2024-01-01 10:00:00
 
 Scheduler runs at 2024-01-02 11:00:00 (25 hours elapsed):
-  interest = $7,000 × 0.005 = $35.00
+  interest = $7,000 × 0.00018849 = $1.32
 
 After:
-  borrowedBalance        = $7,035.00
-  interestAccruedTotal  += $35.00
+  borrowedBalance        = $7,001.32
+  interestAccruedTotal  += $1.32
   lastInterestAt         = 2024-01-02 11:00:00
 
 Ledger entry:
   entryType     = "INTEREST"
-  amount        = 35.00
-  borrowedAfter = 7035.00
-  note          = "Daily interest charge (0.5%/day)"
+  amount        = 1.32
+  borrowedAfter = 7001.32
+  note          = "Daily interest charge (6.88%/year)"
 ```
 
 ---
@@ -459,15 +459,15 @@ Margin Level = liveEquity / borrowedBalance
 
 Examples:
   equity $11,000 / debt $10,000 = 1.10 = 110%  ← warning threshold
-  equity $10,000 / debt $10,000 = 1.00 = 100%  ← liquidation threshold
+  equity $10,500 / debt $10,000 = 1.05 = 105%  ← liquidation threshold
   equity  $9,000 / debt $10,000 = 0.90 =  90%  ← past liquidation point
 ```
 
 | Level | Zone | System Action |
 |---|---|---|
 | >= 110% | Safe | No action |
-| 100% – 110% | Margin Call | Warning shown in UI, withdrawals blocked |
-| < 100% | Liquidation | Force-close positions (checked every 10 sec) |
+| 105% – 110% | Margin Call | Warning shown in UI, withdrawals blocked |
+| < 105% | Liquidation | Force-close positions until the level is back to 105% (checked every 10 sec) |
 
 ---
 
@@ -475,14 +475,12 @@ Examples:
 
 | Method | Formula | Purpose |
 |---|---|---|
-| `AccountEquity.equity()` | `balance + unrealizedPnl` | Dashboard display only |
-| `AccountEquity.collateral()` | `balance + marginLocked + unrealizedPnl` | Margin level calculations only |
+| `AccountEquity.equity()` | `balance + marginLocked + unrealizedPnl` | Dashboard and margin level |
+| `AccountEquity.collateral()` | same figure | Margin level calculations |
 
-**Why the difference?**
+**Why locked margin is added back**
 
-In the prepaid-margin model, when a position opens, its margin is deducted from `balance` upfront. If margin level used only `balance + unrealizedPnl`, the subtracted margin would make it look like the account has less collateral than it really does — every leveraged position would falsely appear to be approaching a margin call.
-
-`liveEquity()` adds back the locked margin to show what the account would truly be worth **if all positions closed right now**. This is the correct collateral measure for risk purposes.
+In the prepaid-margin model, when a position opens, its margin is deducted from `balance` upfront. Equity adds that margin back, plus the floating result, so the number is what the account would be worth if every position closed now. A new loan uses the same figure except an open profit is left out.
 
 ```
 liveEquity() per open position:
@@ -639,7 +637,7 @@ private void writeLedger(TradingAccount ta, String type, BigDecimal amount, Stri
 | `BORROW` | `tryCoverShortfall()` — shortfall covered from credit | `"Auto-borrow to cover trade shortfall"` |
 | `BORROW` | `repaySettlementOrBorrow()` — loss exceeds available cash | `"Loss exceeded cash balance — added to credit line debt"` |
 | `REPAY` | `repaySettlementOrBorrow()` — closing proceeds repay debt | `"Auto-repay from trade settlement"` |
-| `INTEREST` | `chargeInterest()` — 24h timer fires | `"Daily interest charge (0.5%/day)"` |
+| `INTEREST` | `chargeInterest()` — 24h timer fires | `"Daily interest charge (6.88%/year)"` |
 | `LIQUIDATION` | `liquidateAccount()` — all positions closed, debt written off | `"Liquidation complete — 3 position(s) closed; residual debt written off"` |
 | `LIQUIDATION` | `liquidateAccount()` — margin level recovered early | `"Liquidation complete — 2 position(s) closed; margin level recovered"` |
 | `LIQUIDATION` | `liquidateAccount()` — prices unavailable, incomplete close | `"Liquidation incomplete — 1 position(s) closed, 2 remain; debt kept"` |
@@ -757,7 +755,7 @@ private void writeLedger(TradingAccount ta, String type, BigDecimal amount, Stri
 - כל חשבון מסחר מתחיל עם **יתרת דמו של $100,000** ו**מסגרת אשראי של $10,000**
 - מסגרת האשראי פועלת כמו אוברדראפט: אם יתרתך מגיעה ל-$0 אבל יש לך אשראי זמין, המערכת לווה ממסגרת האשראי בשמך אוטומטית
 - **אין צורך להגיש בקשה לאשראי** — הוא אוטומטי ומאושר מראש על ידי המערכת
-- הברוקר גובה **0.5% ליום** על כל חוב פתוח
+- הברוקר גובה את שער הדולר המפורסם ועוד תוספת הבית (כ-6.88% בשנה) על כל חוב פתוח
 - אם החוב גדל יותר מדי ביחס להון העצמי, המערכת מנפיקה **אזהרת Margin Call**, ולאחר מכן **סוגרת כפויה פוזיציות** (הנזלה) כדי לגבות את ההלוואה
 
 **מדוע זה חשוב לפרויקט?**
@@ -774,14 +772,14 @@ private void writeLedger(TradingAccount ta, String type, BigDecimal amount, Stri
 | איפה נתיב הביקורת? | טבלת DB `margin_loan_ledger` / יישות `MarginLoanLedger.java` |
 | איפה מאוחסנת מגבלת האשראי? | `trading_account.credit_limit` (ברירת מחדל $10,000) |
 | איפה מאוחסן החוב הפתוח? | `trading_account.borrowed_balance` |
-| איפה מאוחסן שיעור הריבית? | `trading_account.daily_interest_rate` (ברירת מחדל 0.5%/יום) |
+| איפה מאוחסן שיעור הריבית? | `trading_account.daily_interest_rate` (השער היומי המצוטט) |
 | האם האשראי מופעל אוטומטית? | כן — בעסקה הראשונה עם מחסור, ללא פעולת משתמש |
 | מתי מתחיל שעון הריבית? | הלוואה ראשונה — `lastInterestAt` עובר מ-NULL לעכשיו |
 | מה מפעיל הלוואה? | פתיחת עסקה עם יתרת מזומן לא מספיקה |
 | מה מפעיל החזר? | סגירת פוזיציה, הפעלת SL/TP, ביטול הזמנה ממתינה |
 | מה מפעיל ריבית? | מתזמן כל שעה — גובה אם עברו 24 שעות |
 | סף אזהרת Margin Call? | הון עצמי / חוב < 110% |
-| סף הנזלה כפויה? | הון עצמי / חוב < 100%, נבדק כל 10 שניות |
+| סף הנזלה כפויה? | הון עצמי / חוב < 105%. הסגירה נעצרת כשהרמה חוזרת ל-105%. נבדק כל 10 שניות |
 | כמה טבלות DB? | 2: `trading_account` (חי), `margin_loan_ledger` (היסטוריה) |
 | הגרוסבוך נמחק/מתעדכן? | לעולם לא — הכנסה בלבד |
 | הגרוסבוך נחשף ב-REST API? | לא — נגיש רק דרך לוח הניהול / DB ישיר |
@@ -800,7 +798,7 @@ private void writeLedger(TradingAccount ta, String type, BigDecimal amount, Stri
 | `balance` | DECIMAL(18,8) | 100000 | יתרת מזומן נוכחית. יורדת כשאשראי משמש (יכולה להגיע ל-0) |
 | `borrowed_balance` | DECIMAL(18,8) | 0 | **חוב פתוח נוכחי** למסגרת האשראי של הברוקר |
 | `credit_limit` | DECIMAL(18,8) | 10000.00 | מקסימום הלוואה כוללת מותרת לחשבון זה |
-| `daily_interest_rate` | DECIMAL(18,8) | 0.005 | שיעור ריבית יומי (0.5% = 0.005) |
+| `daily_interest_rate` | DECIMAL(18,8) | 0.00016438 | שער יומי לגיבוי, 6% / 365. ציטוט חי מחליף אותו (כ-6.88% / 365). |
 | `last_interest_at` | TIMESTAMP | NULL | מתי חויבה ריבית לאחרונה. NULL = מעולם לא לווה |
 | `interest_accrued_total` | DECIMAL(18,8) | 0 | סכום כל הריבית שנגבתה לכל החיים (לדיווח/ניהול) |
 
@@ -862,7 +860,7 @@ ta.setEquity(new BigDecimal("100000"));
 |---|---|---|
 | `creditLimit` | ברירת מחדל שדה Java ב-`TradingAccount.java` | `$10,000` |
 | `borrowedBalance` | ברירת מחדל שדה | `$0` |
-| `dailyInterestRate` | ברירת מחדל שדה | `0.005` (0.5%/יום) |
+| `dailyInterestRate` | ברירת מחדל שדה | `0.00016438` (6% / 365). החיוב משתמש בציטוט החי. |
 | `lastInterestAt` | ברירת מחדל שדה | `null` (שעון לא התחיל) |
 | `interestAccruedTotal` | ברירת מחדל שדה | `$0` |
 
@@ -885,7 +883,7 @@ ta.setEquity(new BigDecimal("100000"));
 | `OrderExecutionService.executeFilled()` | `tryCoverShortfall(ta, required, u, req)` | הזמנה ממתינה מבוצעת — מממן אותה |
 | `OrderExecutionService.closePositionDueToSlTp()` | `repaySettlementOrBorrow(ta, amount)` | רמת SL או TP נפגעת — סילוק הפוזיציה |
 | `MarginLoanService` (עצמי, מתזמן) | `accrueDueInterest()` | כל שעה — גובה ריבית אם עברו 24 שעות |
-| `MarginLoanService` (עצמי, מתזמן) | `liquidateAccount(accountId)` | כל 10 שניות — סגירה כפויה אם מרג'ין < 100% |
+| `MarginLoanService` (עצמי, מתזמן) | `liquidateAccount(accountId)` | כל 10 שניות — סגירה כפויה אם מרג'ין < 105%, עצירה בחזרה ל-105% |
 
 **על מה MarginLoanService תלוי:**
 
@@ -915,7 +913,7 @@ ta.setEquity(new BigDecimal("100000"));
 | `creditLimit` | `ta.getCreditLimit()` | מקסימום הלוואה מותרת ($10,000) |
 | `marginLevelPct` | `computeMarginLevel(ta) × 100` | רמת מרג'ין באחוזים, או `null` אם אין חוב |
 | `interestAccruedTotal` | `ta.getInterestAccruedTotal()` | ריבית כוללת ששולמה לכל החיים (אינפורמטיבי) |
-| `dailyInterestRate` | `ta.getDailyInterestRate()` | שיעור נוכחי (0.005 = 0.5%/יום) |
+| `dailyInterestRate` | `ta.getDailyInterestRate()` | שער יומי מצוטט, כ-0.00018849 (6.88% / 365) |
 
 ---
 
@@ -1086,10 +1084,10 @@ amount = refund;  // ללא עמלה
 ### 7.3 דוגמה מעשית
 
 ```
-לפני: debt=$7,000, rate=0.005, lastInterestAt=2024-01-01 10:00
+לפני: debt=$7,000, rate=0.00018849, lastInterestAt=2024-01-01 10:00
 25 שעות אחר כך:
-  interest = $7,000 × 0.005 = $35.00
-לאחר: debt=$7,035, interestAccruedTotal+=35
+  interest = $7,000 × 0.00018849 = $1.32
+לאחר: debt=$7,001.32, interestAccruedTotal+=1.32
 ```
 
 ---
@@ -1105,8 +1103,8 @@ amount = refund;  // ללא עמלה
 | רמה | אזור | פעולת המערכת |
 |---|---|---|
 | >= 110% | בטוח | אין פעולה |
-| 100% – 110% | Margin Call | אזהרה בממשק, משיכות חסומות |
-| < 100% | הנזלה | סגירה כפויה (נבדק כל 10 שניות) |
+| 105% – 110% | Margin Call | אזהרה בממשק, משיכות חסומות |
+| < 105% | הנזלה | סגירה כפויה עד חזרה ל-105% (נבדק כל 10 שניות) |
 
 ---
 
@@ -1114,10 +1112,10 @@ amount = refund;  // ללא עמלה
 
 | מתודה | נוסחה | מטרה |
 |---|---|---|
-| `AccountEquity.equity()` | `balance + unrealizedPnl` | הצגת לוח מחוונים בלבד |
-| `AccountEquity.collateral()` | `balance + marginLocked + unrealizedPnl` | חישובי רמת מרג'ין בלבד |
+| `AccountEquity.equity()` | `balance + marginLocked + unrealizedPnl` | לוח מחוונים ורמת מרג'ין |
+| `AccountEquity.collateral()` | אותו מספר | חישובי רמת מרג'ין |
 
-**למה ההבדל?** במודל מרג'ין משולם מראש, המרג'ין מנוכה מ-`balance` בפתיחת פוזיציה. שימוש ב-`balance + unrealizedPnl` לרמת מרג'ין היה מייצג כל פוזיציה ממונפת כ-Margin Call מיידי שגוי. `liveEquity()` מוסיפה בחזרה את המרג'ין הנעול להצגת ערך הביטחונות האמיתי.
+ההון והביטחונות כוללים את המרג'ין הנעול. הלוואה חדשה משמיטה רווח פתוח.
 
 ---
 
@@ -1325,7 +1323,7 @@ ledgerRepo.save(entry);                // INSERT בלבד
 - Каждый торговый счёт начинается с **демо-баланса $100,000** и **кредитным лимитом $10,000**
 - Кредитный лимит работает как овердрафт: если баланс достигает $0, но есть доступный кредит, система автоматически берёт займ от имени клиента
 - **Подавать заявку на кредит не нужно** — он активируется автоматически и предварительно одобрен системой
-- Брокер начисляет **0.5% в день** на любую непогашенную задолженность
+- Брокер начисляет опубликованную долларовую ставку плюс надбавку дома (около 6,88% в год) на любую непогашенную задолженность
 - Если долг вырастает слишком сильно по отношению к капиталу, система выдаёт предупреждение **Margin Call**, а затем **принудительно закрывает** позиции (ликвидация) для погашения кредита
 
 **Почему это важно для проекта?**
@@ -1342,14 +1340,14 @@ ledgerRepo.save(entry);                // INSERT בלבד
 | Где хранится история аудита? | Таблица DB `margin_loan_ledger` / сущность `MarginLoanLedger.java` |
 | Где хранится кредитный лимит? | `trading_account.credit_limit` (по умолчанию $10,000) |
 | Где хранится непогашенный долг? | `trading_account.borrowed_balance` |
-| Где хранится процентная ставка? | `trading_account.daily_interest_rate` (по умолчанию 0.5%/день) |
+| Где хранится процентная ставка? | `trading_account.daily_interest_rate` (дневная ставка по котировке) |
 | Кредит активируется автоматически? | ДА — при первой недофинансированной сделке, без участия пользователя |
 | Когда запускается таймер процентов? | Первый займ — `lastInterestAt` меняется с NULL на NOW |
 | Что запускает заимствование? | Открытие сделки при недостаточном остатке наличных |
 | Что запускает погашение? | Закрытие позиции, срабатывание SL/TP, отмена отложенного ордера |
 | Что запускает проценты? | Планировщик каждый час — начисляет, если прошло 24 часа |
 | Порог предупреждения Margin Call? | Капитал / Долг < 110% |
-| Порог принудительной ликвидации? | Капитал / Долг < 100%, проверяется каждые 10 секунд |
+| Порог принудительной ликвидации? | Капитал / Долг < 105%. Закрытие останавливается, когда уровень снова не ниже 105%. Проверяется каждые 10 секунд |
 | Сколько таблиц DB? | 2: `trading_account` (живые данные), `margin_loan_ledger` (история) |
 | Гроссбух когда-либо удаляется/обновляется? | НИКОГДА — только вставка |
 | Гроссбух доступен через REST API? | НЕТ — только через панель администратора / прямой доступ к DB |
@@ -1368,7 +1366,7 @@ ledgerRepo.save(entry);                // INSERT בלבד
 | `balance` | DECIMAL(18,8) | 100000 | Текущий остаток наличных. Уменьшается при использовании кредита (может достигать 0) |
 | `borrowed_balance` | DECIMAL(18,8) | 0 | **Текущая непогашенная задолженность** перед кредитной линией брокера |
 | `credit_limit` | DECIMAL(18,8) | 10000.00 | Максимальный разрешённый суммарный займ для данного аккаунта |
-| `daily_interest_rate` | DECIMAL(18,8) | 0.005 | Дневная процентная ставка (0.5% = 0.005) |
+| `daily_interest_rate` | DECIMAL(18,8) | 0.00016438 | Запасная дневная ставка, 6% / 365. Живая котировка её заменяет (около 6,88% / 365). |
 | `last_interest_at` | TIMESTAMP | NULL | Когда последний раз начислялись проценты. NULL = ещё никогда не занимал |
 | `interest_accrued_total` | DECIMAL(18,8) | 0 | Суммарные проценты за всё время (для отчётности/администратора) |
 
@@ -1430,7 +1428,7 @@ ta.setEquity(new BigDecimal("100000"));
 |---|---|---|
 | `creditLimit` | Java-дефолт поля в `TradingAccount.java` строка 66 | `$10,000` |
 | `borrowedBalance` | Java-дефолт поля | `$0` |
-| `dailyInterestRate` | Java-дефолт поля | `0.005` (0.5%/день) |
+| `dailyInterestRate` | Java-дефолт поля | `0.00016438` (6% / 365). Начисление берёт живую котировку. |
 | `lastInterestAt` | Java-дефолт поля | `null` (таймер не запущен) |
 | `interestAccruedTotal` | Java-дефолт поля | `$0` |
 
@@ -1455,7 +1453,7 @@ ta.setEquity(new BigDecimal("100000"));
 | `OrderExecutionService.executeFilled()` | `tryCoverShortfall(ta, required, u, req)` | Автоматическое исполнение отложенного ордера |
 | `OrderExecutionService.closePositionDueToSlTp()` | `repaySettlementOrBorrow(ta, amount)` | Срабатывание SL или TP — расчёт позиции |
 | `MarginLoanService` (сам себя, планировщик) | `accrueDueInterest()` | Каждый час — начислить проценты если прошло 24 часа |
-| `MarginLoanService` (сам себя, планировщик) | `liquidateAccount(accountId)` | Каждые 10 сек — принудительное закрытие если маржа < 100% |
+| `MarginLoanService` (сам себя, планировщик) | `liquidateAccount(accountId)` | Каждые 10 сек — закрытие если маржа < 105%, остановка при возврате к 105% |
 
 **От чего зависит MarginLoanService:**
 
@@ -1485,7 +1483,7 @@ ta.setEquity(new BigDecimal("100000"));
 | `creditLimit` | `ta.getCreditLimit()` | Максимально допустимый займ ($10,000) |
 | `marginLevelPct` | `computeMarginLevel(ta) × 100` | Уровень маржи в процентах или `null` если нет долга |
 | `interestAccruedTotal` | `ta.getInterestAccruedTotal()` | Суммарные проценты за всё время (информационно) |
-| `dailyInterestRate` | `ta.getDailyInterestRate()` | Текущая ставка (0.005 = 0.5%/день) |
+| `dailyInterestRate` | `ta.getDailyInterestRate()` | Дневная ставка по котировке, около 0.00018849 (6,88% / 365) |
 
 ---
 
@@ -1694,13 +1692,13 @@ amount = refund;
 **`chargeInterest(Long accountId)` `[private]`:**
 
 1. Заблокировать строку аккаунта (`findByIdForUpdate`)
-2. `rate = account.dailyInterestRate` (по умолчанию `0.005` = 0.5%)
+2. `rate = quotedDailyRate` (котировка доллара плюс надбавка, около 6,88% / 365 = 0.00018849). Сохранённое поле обновляется этой ставкой.
 3. `interest = borrowedBalance × rate`
 4. `borrowedBalance = borrowedBalance + interest` ← **долг растёт, наличные не меняются**
 5. `interestAccruedTotal += interest` (счётчик за всё время, статистика)
 6. `lastInterestAt = now`
 7. Сохранить аккаунт
-8. Запись в гроссбух: `INTEREST — "Daily interest charge (0.5%/day)"`
+8. Запись в гроссбух: `INTEREST — "Daily interest charge (6.88%/year)"`
 
 > **Критично:** Проценты добавляются к **долгу**, а НЕ вычитаются из наличных. Доступный баланс клиента не изменяется при начислении процентов.
 
@@ -1711,22 +1709,22 @@ amount = refund;
 ```
 До:
   borrowedBalance   = $7,000
-  dailyInterestRate = 0.005 (0.5%)
+  dailyInterestRate = 0.00018849 (6,88% / 365)
   lastInterestAt    = 2024-01-01 10:00:00
 
 Планировщик запускается 2024-01-02 11:00:00 (прошло 25 часов):
-  interest = $7,000 × 0.005 = $35.00
+  interest = $7,000 × 0.00018849 = $1.32
 
 После:
-  borrowedBalance        = $7,035.00
-  interestAccruedTotal  += $35.00
+  borrowedBalance        = $7,001.32
+  interestAccruedTotal  += $1.32
   lastInterestAt         = 2024-01-02 11:00:00
 
 Запись в гроссбух:
   entryType     = "INTEREST"
-  amount        = 35.00
-  borrowedAfter = 7035.00
-  note          = "Daily interest charge (0.5%/day)"
+  amount        = 1.32
+  borrowedAfter = 7001.32
+  note          = "Daily interest charge (6.88%/year)"
 ```
 
 ---
@@ -1740,15 +1738,15 @@ amount = refund;
 
 Примеры:
   $11,000 / $10,000 = 1.10 = 110%  ← порог предупреждения
-  $10,000 / $10,000 = 1.00 = 100%  ← порог ликвидации
+  $10,500 / $10,000 = 1.05 = 105%  ← порог ликвидации
    $9,000 / $10,000 = 0.90 =  90%  ← за порогом ликвидации
 ```
 
 | Уровень | Зона | Действие системы |
 |---|---|---|
 | >= 110% | Безопасно | Никаких действий |
-| 100% – 110% | Margin Call | Предупреждение в UI, вывод заблокирован |
-| < 100% | Ликвидация | Принудительное закрытие (проверяется каждые 10 сек) |
+| 105% – 110% | Margin Call | Предупреждение в UI, вывод заблокирован |
+| < 105% | Ликвидация | Принудительное закрытие, пока уровень снова не станет не ниже 105% (каждые 10 сек) |
 
 ---
 
@@ -1756,12 +1754,12 @@ amount = refund;
 
 | Метод | Формула | Назначение |
 |---|---|---|
-| `AccountEquity.equity()` | `balance + unrealizedPnl` | Только отображение дашборда |
-| `AccountEquity.collateral()` | `balance + marginLocked + unrealizedPnl` | Только расчёты уровня маржи |
+| `AccountEquity.equity()` | `balance + marginLocked + unrealizedPnl` | Дашборд и уровень маржи |
+| `AccountEquity.collateral()` | то же число | Расчёты уровня маржи |
 
 **Почему разница?**
 
-В модели предоплаченной маржи при открытии позиции маржа заранее вычитается из `balance`. Если бы уровень маржи использовал только `balance + unrealizedPnl`, каждая позиция с плечом ложно выглядела бы как немедленный Margin Call. `liveEquity()` добавляет обратно заблокированную маржу, чтобы показать реальную стоимость обеспечения.
+Собственные средства и залог включают заблокированную маржу. Для нового займа незакрытая прибыль не считается.
 
 ```
 Расчёт liveEquity() на каждую открытую позицию:
@@ -1913,7 +1911,7 @@ private void writeLedger(TradingAccount ta, String type, BigDecimal amount, Stri
 | `BORROW` | `tryCoverShortfall()` — нехватка покрывается кредитом | `"Auto-borrow to cover trade shortfall"` |
 | `BORROW` | `repaySettlementOrBorrow()` — убыток превышает наличные | `"Loss exceeded cash balance — added to credit line debt"` |
 | `REPAY` | `repaySettlementOrBorrow()` — выручка от закрытия погашает долг | `"Auto-repay from trade settlement"` |
-| `INTEREST` | `chargeInterest()` — таймер 24 часа сработал | `"Daily interest charge (0.5%/day)"` |
+| `INTEREST` | `chargeInterest()` — таймер 24 часа сработал | `"Daily interest charge (6.88%/year)"` |
 | `LIQUIDATION` | `liquidateAccount()` — все позиции закрыты, долг списан | `"Liquidation complete — 3 position(s) closed; residual debt written off"` |
 | `LIQUIDATION` | `liquidateAccount()` — уровень маржи восстановился досрочно | `"Liquidation complete — margin level recovered"` |
 | `LIQUIDATION` | `liquidateAccount()` — неполное закрытие | `"Liquidation incomplete — debt kept"` |

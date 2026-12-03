@@ -64,10 +64,16 @@ public final class CreditMath {
     return room;
   }
 
-  public static BigDecimal excessPool(BigDecimal totalIdle, BigDecimal idleShare, BigDecimal poolDrawn) {
-    BigDecimal over = nz(poolDrawn).subtract(lendable(totalIdle, idleShare));
-    if (over.signum() < 0) return ZERO.setScale(8, RoundingMode.HALF_UP);
-    return over.setScale(8, RoundingMode.HALF_UP);
+  /**
+   * How much of an old pool mark must move outside. Nothing while any idle cash remains:
+   * the half-cap limits a new loan, and it does not rewrite a loan already given.
+   * When idle cash is gone, the whole mark moves, because there is nothing left to point at.
+   */
+  public static BigDecimal excessPool(BigDecimal totalIdle, BigDecimal poolDrawn) {
+    if (nz(totalIdle).signum() > 0) return ZERO.setScale(8, RoundingMode.HALF_UP);
+    BigDecimal marked = nz(poolDrawn);
+    if (marked.signum() < 0) return ZERO.setScale(8, RoundingMode.HALF_UP);
+    return marked.setScale(8, RoundingMode.HALF_UP);
   }
 
   public static Split allocate(

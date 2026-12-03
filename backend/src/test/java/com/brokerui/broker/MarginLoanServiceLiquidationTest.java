@@ -158,6 +158,18 @@ class MarginLoanServiceLiquidationTest {
   }
 
   @Test
+  void aLevelBetweenTheWarningAndTheSaleDoesNotClose() {
+    Position pos = position("BTCUSD", "LONG", BigDecimal.ONE, new BigDecimal("100"));
+    TradingAccount ta = account(BigDecimal.ZERO, new BigDecimal("0.94"), 100);
+    setUp(ta, List.of(pos));
+    livePrices.put("BTCUSD", 100.0);
+
+    service.liquidateAccount(1L);
+
+    assertEquals(1, livePositions.size(), "106% is under the warning and above the sale, so the trade stays");
+  }
+
+  @Test
   void residualDebtStaysAndLocksOnce() {
     TradingAccount ta = account(BigDecimal.ZERO, new BigDecimal("250"), 100);
     ta.setLastInterestAt(Instant.now());

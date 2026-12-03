@@ -232,7 +232,7 @@ public class CreditTreasury {
     return cut;
   }
 
-  /** When idle cash shrinks, pool funding above the new cap is moved onto the external book. */
+  /** When no idle cash remains, pool marks move onto the external book. */
   @Transactional
   public void rebalance() {
     lockPolicy();
@@ -285,9 +285,8 @@ public class CreditTreasury {
   }
 
   private void reclassify() {
-    FundingPolicy policy = policy();
     Books books = measure(null);
-    BigDecimal excess = CreditMath.excessPool(books.idle, policy.getIdleLendShare(), books.poolDrawn);
+    BigDecimal excess = CreditMath.excessPool(books.idle, books.poolDrawn);
     if (excess.signum() <= 0) return;
     List<TradingAccount> donors = new ArrayList<>();
     for (TradingAccount account : accountRepo.findAll()) {

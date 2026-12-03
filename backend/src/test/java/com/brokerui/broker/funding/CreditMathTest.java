@@ -147,9 +147,12 @@ class CreditMathTest {
   }
 
   @Test
-  void idleAboveTheCapIsExcessThatMustLeaveThePool() {
-    BigDecimal excess = CreditMath.excessPool(
-        new BigDecimal("10000"), new BigDecimal("0.5"), new BigDecimal("8000"));
-    assertEquals(0, excess.compareTo(new BigDecimal("3000.00000000")));
+  void anOldPoolMarkStaysWhileAnyIdleCashRemains() {
+    assertEquals(0, CreditMath.excessPool(new BigDecimal("10000"), new BigDecimal("8000")).signum());
+    assertEquals(0, CreditMath.excessPool(new BigDecimal("1"), new BigDecimal("8000")).signum());
+    assertEquals(0, CreditMath.excessPool(BigDecimal.ZERO, new BigDecimal("8000"))
+        .compareTo(new BigDecimal("8000.00000000")));
+    assertEquals(0, CreditMath.excessPool(new BigDecimal("-1"), new BigDecimal("8000"))
+        .compareTo(new BigDecimal("8000.00000000")));
   }
 }
